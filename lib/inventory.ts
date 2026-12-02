@@ -6,12 +6,12 @@ export type FormState = {
   values?: Record<string, FormDataEntryValue>;
 };
 
-function field(data: FormData, key: string) {
+export function field(data: FormData, key: string) {
   const value = data.get(key);
   return typeof value === "string" ? value.trim() : "";
 }
 
-function integer(value: string) {
+export function integer(value: string) {
   const number = Number(value);
   return /^\d+$/.test(value) && number <= 2_147_483_647 ? number : undefined;
 }
@@ -75,13 +75,19 @@ export async function bookBatch(db: PrismaClient, data: FormData): Promise<FormS
   return { message: "Charge eingebucht. Der Bestand wurde aktualisiert." };
 }
 
-export async function getInventory(db: PrismaClient) {
+export async function getInventory(db: Pick<PrismaClient, "product">, productIds?: number[]) {
   const products = await db.product.findMany({
+    where: productIds ? { id: { in: productIds } } : undefined,
     orderBy: [{ name: "asc" }, { id: "asc" }],
-    include: { batches: { orderBy: [{ bestBefore: "asc" }, { id: "asc" }] } },
+    include: {
+      batches: { orderBy: [{ bestBefore: "asc" }, { id: "asc" }] },
+      positions: { select: { quantity: true, openQuantity: true } },
+    },
   });
-  return products.map((product) => ({
-    ...product,
-    availableStock: product.batches.reduce((total, batch) => total + batch.availableQuantity, 0),
-  }));
+  return products.map(({ positions, ...product }) => {
+    const reservedStock = positions.reduce((total, line) => total + line.quantity - line.openQuantity, 0);
+    const openDemand = positions.reduce((total, line) => total + line.openQuantity, 0);
+    const batchStock = product.batches.reduce((total, batch) => total + batch.availableQuantity, 0);
+    return { ...product, availableStock: batchStock - reservedStock, reservedStock, openDemand };
+  });
 }

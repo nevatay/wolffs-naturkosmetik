@@ -15,7 +15,10 @@ body { margin: 0; }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding-block: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .65rem; font-family: "Fraunces", Georgia, serif; font-size: 1.2rem; }
 .brand svg { color: var(--green); }
-nav a { display: inline-flex; gap: .5rem; align-items: center; padding: .6rem .8rem; border-radius: .55rem; background: var(--green); color: white; font-size: .875rem; font-weight: 600; }
+nav { display: flex; flex-wrap: wrap; gap: .35rem; }
+nav a { display: inline-flex; gap: .5rem; align-items: center; padding: .6rem .8rem; border-radius: .55rem; color: var(--green); font-size: .875rem; font-weight: 600; }
+nav a:hover { background: #e8eee1; }
+nav a[aria-current="page"] { background: var(--green); color: white; }
 .dashboard { padding-block: clamp(2rem, 5vw, 4rem); }
 h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; }
 h1 { margin-bottom: 1.65rem; font-size: clamp(2.15rem, 6vw, 3.8rem); line-height: 1.08; letter-spacing: -.035em; }
@@ -64,3 +67,13 @@ tbody tr:hover { background: #f4f4e9; }
 @media (min-width: 640px) { .stock-count { text-align: right; } }
 @media (max-width: 760px) { .forms-grid { grid-template-columns: 1fr; } }
 @media (max-width: 450px) { .dates { grid-template-columns: 1fr; gap: 0; } }
+
+.checkout { max-width: 760px; }
+.checkout-product { padding-block: 1rem; border-top: 1px solid var(--border); }
+.checkout-product .field { width: 8rem; margin-bottom: 0; }
+.checkout-product .allergens { margin-top: .5rem; }
+.checkout-checkbox { display: flex; align-items: baseline; gap: .5rem; margin-top: .45rem; }
+.checkout-checkbox input { width: auto; accent-color: var(--green); }
+.checkout time { font-variant-numeric: tabular-nums; }
+.checkout td { text-align: right; }
+.checkout-link { display: inline-block; margin-top: 1rem; color: var(--green); text-decoration: underline; }

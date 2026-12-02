@@ -6,7 +6,7 @@ import { ChevronDown, PackagePlus, Plus } from "lucide-react";
 import { saveBatch, saveProduct } from "./actions";
 import type { FormState } from "@/lib/inventory";
 
-function Field({ name, label, error, required = true, children }: {
+export function Field({ name, label, error, required = true, children }: {
   name: string;
   label: string;
   error?: string;
@@ -22,12 +22,12 @@ function Field({ name, label, error, required = true, children }: {
   );
 }
 
-function value(state: FormState, key: string) {
+export function value(state: FormState, key: string) {
   const entry = state.values?.[key];
   return typeof entry === "string" ? entry : "";
 }
 
-function Feedback({ state }: { state: FormState }) {
+export function Feedback({ state }: { state: FormState }) {
   return (
     <>
       {state.errors?.form && <p className="error" role="alert">{state.errors.form}</p>}

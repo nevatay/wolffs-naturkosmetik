@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { connection } from "next/server";
-import { Boxes, Leaf, PackageOpen } from "lucide-react";
+import { PackageOpen } from "lucide-react";
 import { db } from "@/lib/db";
 import { getInventory } from "@/lib/inventory";
+import { Header } from "./header";
 import { BatchForm, ProductForm } from "./forms";
 
 
@@ -16,14 +16,7 @@ export default async function Home() {
 
   return (
     <>
-      <header className="topbar">
-        <div className="shell topbar-inner">
-          <span className="brand"><Leaf size={23} aria-hidden="true" /> Wolff’s Naturkosmetik</span>
-          <nav aria-label="Hauptnavigation">
-            <Link href="/" aria-current="page"><Boxes size={17} aria-hidden="true" /> Produktion &amp; Bestand</Link>
-          </nav>
-        </div>
-      </header>
+      <Header active="inventory" />
       <main className="shell dashboard">
         <h1>Produktion &amp; Bestand</h1>
         <div className="forms-grid">
@@ -49,6 +42,8 @@ export default async function Home() {
                 <div className="stock-count">
                   <strong>{quantity.format(product.availableStock)} Stück verfügbar</strong>
                   <p className="muted">Mindestbestand {quantity.format(product.minimumStock)} Stück</p>
+                  {product.reservedStock > 0 && <p className="muted">{quantity.format(product.reservedStock)} Stück reserviert</p>}
+                  {product.openDemand > 0 && <p><span className="badge">Offener Bedarf: {quantity.format(product.openDemand)} Stück</span></p>}
                   {product.availableStock < product.minimumStock && <span className="badge">Unter Mindestbestand</span>}
                 </div>
               </div>
@@ -56,7 +51,7 @@ export default async function Home() {
               {product.batches.length ? (
                 <div className="table-scroll">
                   <table aria-label={`Chargen für ${product.name}`}>
-                    <thead><tr><th>Charge</th><th>Hergestellt</th><th>Mindestens haltbar bis</th><th>Produziert</th><th>Verfügbar</th></tr></thead>
+                    <thead><tr><th>Charge</th><th>Hergestellt</th><th>Mindestens haltbar bis</th><th>Produziert</th><th>Chargenbestand</th></tr></thead>
                     <tbody>
                       {product.batches.map((batch) => (
                         <tr key={batch.id}>

@@ -1,0 +1,121 @@
+import { createHash } from "node:crypto";
+import type { PrismaClient } from "../generated/prisma/client";
+import { field, getInventory, integer, type FormState } from "./inventory";
+
+export type CheckoutState = FormState & {
+  order?: {
+    id: number;
+    paymentDueAt: string | null;
+    positions: { name: string; quantity: number; openQuantity: number; unitPriceCents: number }[];
+  };
+};
+
+export function allergenVersion(text: string) {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+class CheckoutValidation extends Error {
+  constructor(readonly errors: Record<string, string>) {
+    super("Ungültige Bestellung");
+  }
+}
+
+export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Promise<CheckoutState> {
+  const name = field(data, "name");
+  const email = field(data, "email").toLowerCase();
+  const requestId = field(data, "requestId");
+  const errors: Record<string, string> = {};
+  const quantities = new Map<number, number>();
+
+  if (!name || name.length > 200) errors.name = "Bitte gib einen Namen mit höchstens 200 Zeichen ein.";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.email = "Bitte gib eine gültige E-Mail-Adresse ein.";
+  }
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(requestId)) {
+    errors.form = "Bitte lade die Bestellseite neu.";
+  }
+
+  for (const key of new Set(data.keys())) {
+    if (!key.startsWith("quantity-")) continue;
+    const value = field(data, key);
+    if (!value) continue;
+    const id = integer(key.slice("quantity-".length));
+    const quantity = integer(value);
+    if (!id || key !== `quantity-${id}` || quantity === undefined || data.getAll(key).length !== 1) {
+      errors[key] = "Bitte gib eine gültige ganze Stückzahl ein.";
+      errors.products = "Bitte prüfe die ausgewählten Stückzahlen.";
+    } else if (quantity > 0) {
+      quantities.set(id, quantity);
+    }
+  }
+  if (!quantities.size) errors.products ??= "Bitte wähle mindestens ein Produkt aus.";
+  if (Object.keys(errors).length) return { errors };
+
+  try {
+    return await db.$transaction(async (tx) => {
+      // Start with a write so SQLite serializes stock reads across database connections.
+      const customer = await tx.customer.upsert({
+        where: { email },
+        create: { name, email },
+        update: { email },
+      });
+      const include = { positions: { include: { product: { select: { name: true } } } } } as const;
+      let order = await tx.order.findUnique({ where: { requestId }, include });
+      if (order && order.customerId !== customer.id) {
+        throw new CheckoutValidation({ form: "Bitte lade die Bestellseite neu." });
+      }
+
+      if (!order) {
+        const products = await getInventory(tx, [...quantities.keys()]);
+        if (products.length !== quantities.size) {
+          throw new CheckoutValidation({ products: "Ein ausgewähltes Produkt ist nicht mehr verfügbar." });
+        }
+
+        for (const { id, allergenInfo } of products) {
+          if (allergenInfo && data.get(`allergen-${id}`) !== allergenVersion(allergenInfo)) {
+            errors[`allergen-${id}`] = "Bitte bestätige den aktuellen Allergenhinweis.";
+          }
+        }
+        if (Object.keys(errors).length) throw new CheckoutValidation(errors);
+
+        const confirmedAt = new Date();
+        order = await tx.order.create({
+          data: {
+            requestId, customerId: customer.id, orderedAt: confirmedAt, channel: "WEBSITE",
+            status: "CONFIRMED", confirmedAt,
+            paymentDueAt: customer.type === "PRIVATE"
+              ? new Date(confirmedAt.getTime() + 48 * 60 * 60 * 1000)
+              : null,
+            positions: {
+              create: products.map((product) => {
+                const quantity = quantities.get(product.id)!;
+                return {
+                  productId: product.id,
+                  quantity,
+                  unitPriceCents: product.priceCents,
+                  priceType: "B2C",
+                  openQuantity: quantity - Math.min(quantity, Math.max(0, product.availableStock)),
+                  confirmedAllergenInfo: product.allergenInfo || null,
+                };
+              }),
+            },
+          },
+          include,
+        });
+      }
+
+      return {
+        order: {
+          id: order.id,
+          paymentDueAt: order.paymentDueAt?.toISOString() ?? null,
+          positions: order.positions.map(({ product, quantity, openQuantity, unitPriceCents }) => ({
+            name: product.name, quantity, openQuantity, unitPriceCents,
+          })),
+        },
+      };
+    });
+  } catch (error) {
+    if (error instanceof CheckoutValidation) return { errors: error.errors };
+    throw error;
+  }
+}

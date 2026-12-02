@@ -8,12 +8,13 @@ datasource db {
 }
 
 model Product {
-  id           Int     @id @default(autoincrement())
+  id           Int             @id @default(autoincrement())
   name         String
   priceCents   Int
   allergenInfo String
   minimumStock Int
   batches      Batch[]
+  positions    OrderPosition[]
 }
 
 model Batch {
@@ -26,4 +27,61 @@ model Batch {
   availableQuantity Int
 
   @@index([productId, bestBefore])
+}
+
+enum CustomerType {
+  PRIVATE
+  RESELLER
+}
+
+enum SalesChannel {
+  WEBSITE
+}
+
+enum OrderStatus {
+  CONFIRMED
+}
+
+enum PriceType {
+  B2C
+}
+
+model Customer {
+  id            Int          @id @default(autoincrement())
+  name          String
+  email         String       @unique
+  type          CustomerType @default(PRIVATE)
+  contactHandle String?
+  orders        Order[]
+}
+
+model Order {
+  id           Int             @id @default(autoincrement())
+  requestId    String          @unique
+  customerId   Int
+  customer     Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orderedAt    DateTime
+  channel      SalesChannel
+  status       OrderStatus
+  confirmedAt  DateTime
+  paymentDueAt DateTime?
+  positions    OrderPosition[]
+
+  @@index([customerId])
+}
+
+model OrderPosition {
+  id                    Int       @id @default(autoincrement())
+  orderId               Int
+  order                 Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  productId             Int
+  product               Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity              Int
+  unitPriceCents        Int
+  priceType             PriceType
+  openQuantity          Int
+  confirmedAllergenInfo String?
+
+  @@unique([orderId, productId])
+  @@index([productId])
 }
