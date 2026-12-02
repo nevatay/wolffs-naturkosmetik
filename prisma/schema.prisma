@@ -6,3 +6,24 @@ generator client {
 datasource db {
   provider = "sqlite"
 }
+
+model Product {
+  id           Int     @id @default(autoincrement())
+  name         String
+  priceCents   Int
+  allergenInfo String
+  minimumStock Int
+  batches      Batch[]
+}
+
+model Batch {
+  id                Int      @id @default(autoincrement())
+  productId         Int
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  manufacturedOn    DateTime
+  bestBefore        DateTime
+  producedQuantity  Int
+  availableQuantity Int
+
+  @@index([productId, bestBefore])
+}

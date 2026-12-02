@@ -1,1 +1,66 @@
 @import "tailwindcss";
+
+:root {
+  color: #242d23;
+  background: #f5f2e9;
+  font-family: "DM Sans", sans-serif;
+  --green: #24543b;
+  --border: #dedfd1;
+  --muted: #565f51;
+}
+
+body { margin: 0; }
+.shell { width: min(1120px, calc(100% - 2.5rem)); margin-inline: auto; }
+.topbar { background: #fbf9f1; border-bottom: 1px solid var(--border); }
+.topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding-block: 1rem; }
+.brand { display: inline-flex; align-items: center; gap: .65rem; font-family: "Fraunces", Georgia, serif; font-size: 1.2rem; }
+.brand svg { color: var(--green); }
+nav a { display: inline-flex; gap: .5rem; align-items: center; padding: .6rem .8rem; border-radius: .55rem; background: var(--green); color: white; font-size: .875rem; font-weight: 600; }
+.dashboard { padding-block: clamp(2rem, 5vw, 4rem); }
+h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; }
+h1 { margin-bottom: 1.65rem; font-size: clamp(2.15rem, 6vw, 3.8rem); line-height: 1.08; letter-spacing: -.035em; }
+h2 { font-size: 1.55rem; line-height: 1.25; }
+h3 { font-size: 1.35rem; overflow-wrap: anywhere; }
+.forms-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.panel { background: #fffdf6; border: 1px solid var(--border); border-radius: .9rem; padding: clamp(1rem, 3vw, 1.65rem); box-shadow: 0 3px 12px #242d2308; }
+form h2 { display: flex; align-items: center; gap: .6rem; margin-bottom: 1.2rem; }
+form h2 svg { color: var(--green); flex-shrink: 0; }
+fieldset { min-width: 0; }
+.fields-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.field { margin-bottom: .85rem; min-width: 0; }
+.field label { display: block; margin-bottom: .3rem; color: var(--muted); font-size: .875rem; font-weight: 650; }
+input, select, textarea { width: 100%; min-width: 0; border: 1px solid #adb4a2; border-radius: .45rem; background: #fffef9; padding: .55rem .65rem; }
+textarea { resize: vertical; }
+.select-wrap { position: relative; }
+.select-wrap select { appearance: none; padding-right: 2rem; }
+.select-wrap svg { position: absolute; right: .65rem; top: .8rem; pointer-events: none; }
+:focus-visible { outline: 2px solid #387651; outline-offset: 3px; }
+[aria-invalid="true"] { border-color: #9c3628; }
+button { margin-top: .2rem; border-radius: .5rem; background: var(--green); padding: .65rem 1rem; color: white; font-weight: 650; cursor: pointer; }
+button:hover:not(:disabled) { background: #193e2b; }
+button:disabled, fieldset:disabled { opacity: .63; cursor: default; }
+.error, .success { margin-top: .4rem; font-size: .875rem; }
+.error { color: #922e23; }
+.success { color: var(--green); }
+.muted { color: var(--muted); font-size: .875rem; }
+form > .muted { margin-bottom: .75rem; }
+.inventory { margin-top: 2.35rem; }
+.inventory > h2 { margin-bottom: .9rem; }
+.empty { display: grid; justify-items: center; gap: .35rem; padding-block: 2rem; text-align: center; }
+.empty svg { color: var(--green); margin-bottom: .3rem; }
+.stock { margin-bottom: .85rem; }
+.stock-heading { display: flex; justify-content: space-between; gap: .75rem 1.2rem; flex-wrap: wrap; }
+.stock-count { font-variant-numeric: tabular-nums; }
+.badge { display: inline-block; margin-top: .35rem; background: #f5e8cb; color: #694810; border-radius: 999px; padding: .2rem .55rem; font-size: .875rem; }
+.allergens, .no-batches { margin-top: .85rem; }
+.allergens { white-space: pre-wrap; overflow-wrap: anywhere; }
+.table-scroll { overflow-x: auto; margin-top: 1rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; text-align: left; }
+th, td { padding: .65rem .5rem; border-top: 1px solid var(--border); white-space: nowrap; }
+thead th { color: var(--muted); font-size: .875rem; }
+tr > :nth-last-child(-n+2) { text-align: right; }
+tbody tr:hover { background: #f4f4e9; }
+
+@media (min-width: 640px) { .stock-count { text-align: right; } }
+@media (max-width: 760px) { .forms-grid { grid-template-columns: 1fr; } }
+@media (max-width: 450px) { .dates { grid-template-columns: 1fr; gap: 0; } }

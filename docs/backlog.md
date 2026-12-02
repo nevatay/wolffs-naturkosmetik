@@ -6,7 +6,7 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 
 | ID | Name und Ablauf | Phase | Status | BR / Entitäten |
 |---|---|---|---|---|
-| F-001 | **Produktion einbuchen und Bestand prüfen.** Nina legt bei Bedarf ein Produkt mit regulärem Verkaufspreis, Allergen-Information und individuellem Mindestbestand an. Sie erfasst produzierte Menge, Herstellungsdatum und Mindesthaltbarkeitsdatum einer Charge und sieht danach den verfügbaren Bestand. | 1 | offen | BR-02, BR-03 · Produkt, Charge |
+| F-001 | **Produktion einbuchen und Bestand prüfen.** Nina legt bei Bedarf ein Produkt mit regulärem Verkaufspreis, Allergen-Information und individuellem Mindestbestand an. Sie erfasst produzierte Menge, Herstellungsdatum und Mindesthaltbarkeitsdatum einer Charge und sieht danach den verfügbaren Bestand. | 1 | fertig | BR-02, BR-03 · Produkt, Charge |
 | F-002 | **Website-Bestellung abschicken.** Die Kundin gibt ihre Kundendaten an, wählt Produkte und bestätigt bei relevanten Inhaltsstoffen die Allergen-Information. Mit „Bestellung abschicken“ wird die Bestellung verbindlich. Die App reserviert sofort die verfügbare Menge im gemeinsamen Bestand und zeigt die fehlende Menge als offenen Bedarf. Für Privatkundinnen beginnt die Zahlungsfrist von 48 Stunden mit der verbindlichen Bestellung. | 1 | offen | BR-01, BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
 | F-003 | **Kundendaten pflegen und Instagram-Bestellung bestätigen lassen.** Nina findet den passenden Kundeneintrag oder legt ihn an. Sie kann Name, Kundentyp, E-Mail und den Instagram-Handle, falls vorhanden, pflegen. Sie erfasst die Anfrage und versendet den Bestätigungslink. Die Kundin bestätigt innerhalb von 24 Stunden ausdrücklich und bestätigt vorher gegebenenfalls die Allergen-Information. Erst dann reserviert die App sofort die verfügbare Menge, zeigt Fehlmengen als offenen Bedarf und startet für Privatkundinnen die Zahlungsfrist von 48 Stunden. Läuft der Link ab, bleibt die Ware frei. | 1 | offen | BR-01, BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
 | F-004 | **Bestellung ausliefern und Chargen nachvollziehen.** Nina erfasst eine vollständige oder teilweise Lieferung. Die App verwendet automatisch zuerst die Charge mit dem frühesten Mindesthaltbarkeitsdatum und kann eine Bestellposition aus mehreren Chargen beliefern. Nina kann je Kundin und Bestellposition nachvollziehen, welche Menge aus welcher Charge geliefert wurde. Offene Mengen bleiben sichtbar, damit sie über Nachproduktion und Liefertermin entscheiden kann. | 1 | offen | BR-02, BR-03 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
@@ -20,6 +20,17 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 | F-012 | **Stammkundinnen automatisch über neue Chargen und Restposten informieren.** Die App benachrichtigt Stammkundinnen automatisch über neue Chargen und Restposten. | 3 | offen | Bezug zu BR-03, BR-05 · Kunde, Produkt, Charge |
 | F-013 | **Kundenverhalten auswerten.** Nina ruft eine erweiterte Auswertung zum Kundenverhalten auf und betrachtet die Ergebnisse anhand der vorhandenen Bestelldaten. | 3 | offen | Bezug zu BR-05 · Kunde, Bestellung, Bestellposition |
 | F-014 | **Restpostenrabatt oder individuelle Verkaufsaktion auswählen.** Nina ruft Vorschläge für Restpostenrabatte und individuelle Verkaufsaktionen auf und entscheidet, welches Angebot sie daraus macht. | 3 | offen | Bezug zu BR-03 · Kunde, Produkt, Charge |
+
+## Manuelle Tests für F-001
+
+Am 02.12.2026 im Browser geprüft. Alle vier Prüfungen waren erfolgreich.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Produktanlage | Ein neues Produkt lässt sich speichern und erscheint in der Übersicht. |
+| Chargenbuchung | Eine Charge lässt sich für ein Produkt einbuchen und erscheint beim zugehörigen Produkt. |
+| Automatische Bestandsberechnung | Nach der Chargenbuchung aktualisiert sich der verfügbare Bestand automatisch. |
+| Mindestbestandswarnung | Liegt der verfügbare Bestand unter dem festgelegten Mindestbestand, zeigt die Übersicht eine Warnung. |
 
 ## Offene Fragen
 
