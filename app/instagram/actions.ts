@@ -21,7 +21,10 @@ export async function saveCustomerAction(_state: FormState, data: FormData): Pro
   const values = Object.fromEntries(data);
   try {
     const result = await saveCustomer(db, data);
-    if (!result.errors) revalidatePath("/instagram");
+    if (!result.errors) {
+      revalidatePath("/instagram");
+      revalidatePath("/verkaeufe");
+    }
     return { ...result, values };
   } catch {
     return { errors: { form: "Die Kundendaten konnten nicht gespeichert werden." }, values };

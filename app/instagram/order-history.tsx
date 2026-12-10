@@ -1,3 +1,4 @@
+import { salesChannelLabel } from "@/lib/sales-channel";
 import type { getCustomerOrderHistory } from "@/lib/customer-orders";
 
 const date = new Intl.DateTimeFormat("de-DE", {
@@ -23,7 +24,7 @@ export function OrderHistory({ customerName, orders }: {
                 <div className="stock-heading">
                   <div>
                     <h3 id={`customer-order-${order.id}`}>Bestellung #{order.id}</h3>
-                    <p className="muted tabular-nums">{order.channel === "WEBSITE" ? "Website" : "Instagram"} · Erfasst am{" "}
+                    <p className="muted tabular-nums">{salesChannelLabel[order.channel]} · Erfasst am{" "}
                       <time dateTime={order.orderedAt.toISOString()}>{date.format(order.orderedAt)} Uhr</time>
                     </p>
                     {order.confirmedAt && <p className="muted tabular-nums">Bestätigt am{" "}

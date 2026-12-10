@@ -1,3 +1,4 @@
+import { salesChannelLabel } from "@/lib/sales-channel";
 import { randomUUID } from "node:crypto";
 import { PackageOpen } from "lucide-react";
 import { connection } from "next/server";
@@ -57,7 +58,7 @@ export default async function DeliveriesPage() {
               <div className="stock-heading">
                 <div>
                   <h2 id={`order-${order.id}`}>Bestellung #{order.id} · {order.customer.name}</h2>
-                  <p className="muted">{order.channel === "WEBSITE" ? "Website" : "Instagram"} · {timestamp.format(order.orderedAt)}</p>
+                  <p className="muted">{salesChannelLabel[order.channel]} · {timestamp.format(order.orderedAt)}</p>
                 </div>
                 <span className={status === "Vollständig geliefert" ? "badge delivered-badge" : "badge"}>
                   {status}

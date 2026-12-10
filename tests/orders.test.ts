@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,9 +8,10 @@ import { after, before, test } from "node:test";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client";
 import { getCustomerOrderHistory } from "../lib/customer-orders";
+import { bookFairSale } from "../lib/fair";
 import { bookDelivery } from "../lib/deliveries";
 import { bookBatch, getInventory, updateProduct } from "../lib/inventory";
-import { confirmInstagramOrder as submitInstagramConfirmation, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
+import { confirmLinkedOrder as submitInstagramConfirmation, createConfirmationOrder, createInstagramOrder, findConfirmationOrder as findInstagramOrder, saveCustomer } from "../lib/instagram";
 import { allergenRevision, allergenVersion, checkoutRevision, submitWebsiteOrder } from "../lib/orders";
 import { bookPayment, createInvoice, invoiceBalance } from "../lib/invoices";
 import { saveAgreement } from "../lib/reseller";
@@ -906,4 +907,142 @@ test("F-006 · Dezimalkomma und Dezimalpunkt ergeben denselben Centbetrag", asyn
   assert.deepEqual(payments.map(({ amountCents }) => amountCents), [BigInt(10050), BigInt(10050)]);
   assert.match((await submit("57,01")).errors?.amount ?? "", /offenen Rechnungsbetrag von 57,00\s€/);
   assert.ok((await submit("57,00")).message);
+});
+
+test("F-007 · BR-01, BR-02: E-Mail reserviert erst nach fristgerechter Bestätigung des aktuellen Hinweises", async () => {
+  const item = await product("E-Mail-Artikel", 4, "Hinweis für E-Mail");
+  const customer = await db.customer.create({ data: { name: "E-Mail-Test", email: "f007-email@example.test" } });
+  const start = new Date("2026-03-28T13:00:00Z");
+  const data = form({
+    customerId: String(customer.id), emailToken: randomBytes(32).toString("base64url"), [`quantity-${item.id}`]: "6",
+  });
+  const request = await createConfirmationOrder(db, data, "EMAIL", () => start);
+  assert.ok(request.token);
+  assert.equal(request.expiresAt, "2026-03-29T13:00:00.000Z");
+  assert.deepEqual(await createConfirmationOrder(db, data, "EMAIL", () => start), request);
+  assert.equal(await db.order.count({ where: { customerId: customer.id } }), 1);
+  assert.equal((await getInventory(db, [item.id], start))[0].availableStock, 4);
+  const website = await submitWebsiteOrder(db, checkout([[item.id, 1]], {
+    [`allergen-${item.id}`]: allergenVersion(item.allergenInfo),
+  }), () => start);
+  assert.ok(website.order);
+  const confirmedAt = new Date("2026-03-29T12:00:00Z");
+  const confirmation = await instagramForm(request.token);
+  assert.ok((await submitInstagramConfirmation(db, request.token, confirmation, () => confirmedAt)).errors);
+  confirmation.set(`allergen-${item.id}`, allergenVersion(item.allergenInfo));
+  assert.equal((await submitInstagramConfirmation(db, request.token, confirmation, () => confirmedAt)).message, "Bestellung bestätigt.");
+  assert.equal((await submitInstagramConfirmation(db, request.token, confirmation, () => confirmedAt)).message, "Bestellung bestätigt.");
+  const confirmed = await findInstagramOrder(db, request.token);
+  assert.equal(confirmed?.channel, "EMAIL");
+  assert.equal(confirmed?.paymentDueAt?.toISOString(), "2026-03-31T12:00:00.000Z");
+  assert.equal(confirmed?.positions[0].openQuantity, 3);
+  assert.equal(confirmed?.positions[0].confirmedAllergenInfo, item.allergenInfo);
+  const [inventory] = await getInventory(db, [item.id], confirmedAt);
+  assert.equal(inventory.availableStock, 0);
+  assert.equal(inventory.reservedStock, 4);
+
+  data.set("emailToken", randomBytes(32).toString("base64url"));
+  const expired = await createConfirmationOrder(db, data, "EMAIL", () => start);
+  assert.ok(expired.token);
+  assert.ok((await submitInstagramConfirmation(db, expired.token, confirmation, () => new Date(expired.expiresAt!))).errors);
+  assert.equal((await findInstagramOrder(db, expired.token))?.status, "PENDING");
+});
+
+function fairForm(customerId: number, item: { id: number; allergenStatus: string; allergenInfo: string; priceCents: number },
+  ordered: number, handedOver: number) {
+  return form({
+    requestId: randomUUID(), customerId: String(customerId), [`quantity-${item.id}`]: String(ordered),
+    [`handed-over-${item.id}`]: String(handedOver), [`offer-${item.id}`]: checkoutRevision(item),
+  });
+}
+
+test("F-007 · BR-02, BR-03: Messe schützt Reservierungen, bucht FEFO und zeigt verbindliche Fehlmengen", async () => {
+  const item = await product("Messe-Artikel", 5);
+  for (const [bestBefore, producedQuantity] of [["2025-03-01", 8], ["2028-03-01", 2]] as const) {
+    assert.equal((await bookBatch(db, form({
+      productId: String(item.id), producedQuantity: String(producedQuantity),
+      manufacturedOn: "2025-02-01", bestBefore,
+    }))).errors, undefined);
+  }
+  const customer = await db.customer.create({ data: { name: "Messe-Test", email: "f007-fair@example.test" } });
+  const clock = () => new Date("2026-12-10T12:00:00Z");
+  const existing = await submitWebsiteOrder(db, checkout([[item.id, 3]]), clock);
+  assert.ok(existing.order);
+  const data = fairForm(customer.id, item, 6, 5);
+  assert.ok((await bookFairSale(db, data, clock)).errors?.[`handed-over-${item.id}`]);
+  assert.equal(await db.order.count({ where: { customerId: customer.id } }), 0);
+  data.set(`handed-over-${item.id}`, "3");
+  const [sale, replay] = await Promise.all([bookFairSale(db, data, clock), bookFairSale(db, data, clock)]);
+  assert.ok(sale.orderId);
+  assert.deepEqual(replay, sale);
+  assert.deepEqual(sale.lines, [{ productId: item.id, name: item.name, delivered: 3, reserved: 1, open: 2, unitPriceCents: 1290 }]);
+  const order = await db.order.findUniqueOrThrow({
+    where: { id: sale.orderId },
+    include: { deliveries: { include: { lines: { include: { batch: true }, orderBy: { batch: { bestBefore: "asc" } } } } } },
+  });
+  assert.equal(order.channel, "FAIR");
+  assert.equal(order.deliveries.length, 1);
+  assert.deepEqual(order.deliveries[0].lines.map((line) => [line.batch.bestBefore.toISOString().slice(0, 10), line.quantity]),
+    [["2028-03-01", 2], ["2030-02-01", 1]]);
+  const [inventory] = await getInventory(db, [item.id], clock());
+  assert.equal(inventory.reservedStock, 4);
+  assert.equal(inventory.availableStock, 0);
+  assert.equal(inventory.batches[0].availableQuantity, 8);
+  assert.equal(inventory.reservations.get((await db.orderPosition.findFirstOrThrow({ where: { orderId: existing.order.id } })).id), 3);
+});
+
+test("F-007 · BR-02: parallele Buchungen mit unterschiedlichen IDs können dasselbe Stück nur einmal übergeben", async () => {
+  const item = await product("Letztes Messestück", 1);
+  const customer = await db.customer.create({ data: { name: "Messe parallel", email: "f007-parallel@example.test" } });
+  const results = await Promise.all([
+    bookFairSale(db, fairForm(customer.id, item, 1, 1)),
+    bookFairSale(db, fairForm(customer.id, item, 1, 1)),
+  ]);
+  assert.equal(results.filter((result) => result.orderId).length, 1);
+  assert.equal(results.filter((result) => result.errors?.[`handed-over-${item.id}`]).length, 1);
+  assert.equal(await db.delivery.count({ where: { order: { customerId: customer.id } } }), 1);
+  assert.equal((await db.batch.findFirstOrThrow({ where: { productId: item.id } })).availableQuantity, 0);
+});
+
+test("F-007 · BR-01, BR-04: Messe dokumentiert Allergene und beide Kanäle behalten die vereinbarten Preise und Fristen", async () => {
+  const first = await product("Messe mit Hinweis", 12, "Aktueller Hinweis");
+  const second = await product("Zweiter B2B-Artikel F-007", 12);
+  const customer = await db.customer.create({
+    data: { name: "F-007 Wiederverkauf", email: "f007-b2b@example.test", type: "RESELLER" },
+  });
+  const start = () => new Date("2026-12-10T12:00:00Z");
+  const agreement = await db.resellerAgreement.create({ data: {
+    customerId: customer.id, minimumQuantity: 4, discountBps: 1000, paymentDays: 14, validFrom: new Date("2026-12-01"),
+  } });
+  const data = fairForm(customer.id, first, 2, 2);
+  data.set(`quantity-${second.id}`, "2");
+  data.set(`offer-${second.id}`, checkoutRevision(second));
+  assert.ok((await bookFairSale(db, data, start)).errors?.[`allergen-${first.id}`]);
+  data.set(`allergen-${first.id}`, allergenVersion(first.allergenInfo));
+  const fair = await bookFairSale(db, data, start);
+  assert.ok(fair.orderId);
+  assert.ok(fair.lines?.every((line) => line.unitPriceCents === 1161));
+
+  data.set("requestId", randomUUID());
+  data.delete(`quantity-${second.id}`);
+  const small = await bookFairSale(db, data, start);
+  assert.equal(small.lines?.[0].unitPriceCents, 1290);
+  const request = await createConfirmationOrder(db, form({
+    customerId: String(customer.id), emailToken: randomBytes(32).toString("base64url"),
+    [`quantity-${first.id}`]: "2", [`quantity-${second.id}`]: "2",
+  }), "EMAIL", start);
+  assert.ok(request.token);
+  await db.resellerAgreement.create({ data: {
+    customerId: customer.id, minimumQuantity: 4, discountBps: 2000, paymentDays: 7, validFrom: new Date("2026-12-11"),
+  } });
+  await db.product.update({ where: { id: first.id }, data: { priceCents: 1500 } });
+  const confirmation = await instagramForm(request.token, form({ [`allergen-${first.id}`]: allergenVersion(first.allergenInfo) }));
+  assert.ok((await submitInstagramConfirmation(db, request.token, confirmation, () => new Date("2026-12-11T08:00:00Z"))).message);
+  const email = await findInstagramOrder(db, request.token);
+  assert.equal(email?.resellerAgreementId, agreement.id);
+  assert.ok(email?.positions.every((line) => line.unitPriceCents === 1161 && line.priceType === "B2B"));
+  assert.equal(email?.paymentDueAt?.toISOString(), "2026-12-25T08:00:00.000Z");
+  const saved = await db.order.findUniqueOrThrow({ where: { id: fair.orderId }, include: { positions: true } });
+  assert.equal(saved.paymentDueAt?.toISOString(), "2026-12-24T12:00:00.000Z");
+  assert.equal(saved.positions.find((line) => line.productId === first.id)?.confirmedAllergenInfo, first.allergenInfo);
 });

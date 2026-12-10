@@ -1,4 +1,4 @@
-import type { PrismaClient } from "../generated/prisma/client";
+import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { field, getInventory, reservedQuantity, type FormState } from "./inventory";
 import { readQuantities } from "./orders";
 
@@ -68,36 +68,48 @@ export async function bookDelivery(
       });
       if (Object.keys(errors).length) throw new DeliveryValidation(errors);
 
-      const delivery = await tx.delivery.create({ data: { requestId, orderId } });
-      for (const { position, quantity, batches } of plans) {
-        let remaining = quantity;
-        for (const batch of batches) {
-          if (!remaining) break;
-          const fromBatch = Math.min(remaining, batch.availableQuantity);
-          if (!fromBatch) continue;
-          await tx.batch.update({
-            where: { id: batch.id },
-            data: { availableQuantity: { decrement: fromBatch } },
-          });
-          await tx.deliveryLine.create({
-            data: { deliveryId: delivery.id, positionId: position.id, batchId: batch.id, quantity: fromBatch },
-          });
-          remaining -= fromBatch;
-        }
-        if (remaining) throw new Error("Chargenbestand reicht für die Lieferung nicht aus.");
-
-        await tx.orderPosition.update({
-          where: { id: position.id },
-          data: {
-            deliveredQuantity: { increment: quantity },
-            openQuantity: { decrement: Math.max(0, quantity - reservedQuantity(position)) },
-          },
-        });
-      }
+      await recordDelivery(tx, orderId, requestId, plans);
       return { message: "Lieferung gebucht." };
     });
   } catch (error) {
     if (error instanceof DeliveryValidation) return { errors: error.errors };
     throw error;
+  }
+}
+
+
+export async function recordDelivery(
+  tx: Prisma.TransactionClient, orderId: number, requestId: string,
+  plans: readonly {
+    position: { id: number; quantity: number; openQuantity: number; deliveredQuantity: number };
+    quantity: number;
+    batches: readonly { id: number; availableQuantity: number }[];
+  }[],
+) {
+  const delivery = await tx.delivery.create({ data: { requestId, orderId } });
+  for (const { position, quantity, batches } of plans) {
+    let remaining = quantity;
+    for (const batch of batches) {
+      if (!remaining) break;
+      const fromBatch = Math.min(remaining, batch.availableQuantity);
+      if (!fromBatch) continue;
+      await tx.batch.update({
+        where: { id: batch.id },
+        data: { availableQuantity: { decrement: fromBatch } },
+      });
+      await tx.deliveryLine.create({
+        data: { deliveryId: delivery.id, positionId: position.id, batchId: batch.id, quantity: fromBatch },
+      });
+      remaining -= fromBatch;
+    }
+    if (remaining) throw new Error("Chargenbestand reicht für die Lieferung nicht aus.");
+
+    await tx.orderPosition.update({
+      where: { id: position.id },
+      data: {
+        deliveredQuantity: { increment: quantity },
+        openQuantity: { decrement: Math.max(0, quantity - reservedQuantity(position)) },
+      },
+    });
   }
 }

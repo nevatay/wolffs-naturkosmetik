@@ -1,3 +1,4 @@
+import { salesChannelLabel } from "@/lib/sales-channel";
 import { randomUUID } from "node:crypto";
 import { Receipt } from "lucide-react";
 import { connection } from "next/server";
@@ -65,7 +66,7 @@ async function InvoiceList() {
                 <h2 id={`invoice-order-${order.id}`}>{heading} · {order.customer.name}</h2>
                 <p className="muted tabular-nums">
                   {invoice ? `Bestellung #${order.id} · ` : ""}
-                  {order.channel === "WEBSITE" ? "Website" : "Instagram"} · {timestamp.format(order.orderedAt)}
+                  {salesChannelLabel[order.channel]} · {timestamp.format(order.orderedAt)}
                 </p>
               </div>
               {balance && (

@@ -43,8 +43,16 @@ export async function saveCustomer(db: PrismaClient, data: FormData): Promise<Fo
 export type InstagramState = FormState & { token?: string; expiresAt?: string };
 
 export async function createInstagramOrder(db: PrismaClient, data: FormData, clock = () => new Date()): Promise<InstagramState> {
+  return createConfirmationOrder(db, data, "INSTAGRAM", clock);
+}
+
+export async function createConfirmationOrder(
+  db: PrismaClient, data: FormData, channel: "INSTAGRAM" | "EMAIL", clock = () => new Date(),
+): Promise<InstagramState> {
   const customerId = integer(field(data, "customerId"));
   const errors: Record<string, string> = {};
+  const emailToken = field(data, "emailToken");
+  if (channel === "EMAIL" && !validToken(emailToken)) errors.form = "Bitte lade die Erfassung neu.";
   const quantities = readQuantities(data, errors);
   if (!customerId) errors.customerId = "Bitte wähle eine Kundin oder einen Kunden.";
   if (!customerId || Object.keys(errors).length) return { errors };
@@ -54,18 +62,28 @@ export async function createInstagramOrder(db: PrismaClient, data: FormData, clo
     await tx.$executeRaw`UPDATE Customer SET id = id WHERE id = ${customerId}`;
     const customer = await tx.customer.findUnique({ where: { id: customerId }, select: { id: true, type: true } });
     if (!customer) return { errors: { customerId: "Dieser Kundeneintrag wurde nicht gefunden." } };
+    const token = channel === "EMAIL" ? emailToken : randomBytes(32).toString("base64url");
+    const requestId = channel === "EMAIL" ? hash(`email:${token}`) : randomUUID();
+    if (channel === "EMAIL") {
+      const previous = await tx.order.findUnique({ where: { requestId } });
+      if (previous) {
+        if (previous.customerId !== customerId || previous.channel !== channel || !previous.confirmationExpiresAt) {
+          return { errors: { form: "Bitte lade die Erfassung neu." } };
+        }
+        return { token, expiresAt: previous.confirmationExpiresAt.toISOString() };
+      }
+    }
     const products = await tx.product.findMany({
       where: { id: { in: [...quantities.keys()] } }, select: { id: true, priceCents: true },
     });
     if (products.length !== quantities.size) return { errors: { products: "Ein ausgewähltes Produkt wurde nicht gefunden." } };
 
-    const token = randomBytes(32).toString("base64url");
     const orderedAt = clock();
     const expiresAt = new Date(orderedAt.getTime() + 24 * hour);
     const agreement = await applicableAgreement(tx, customer, quantities, orderedAt);
     await tx.order.create({
       data: {
-        requestId: randomUUID(), customerId, orderedAt, channel: "INSTAGRAM", status: "PENDING",
+        requestId, customerId, orderedAt, channel, status: "PENDING",
         confirmationHash: hash(token), confirmationExpiresAt: expiresAt,
         instagramCustomerType: customer.type,
         resellerAgreementId: agreement?.id, resellerPaymentDays: agreement?.paymentDays,
@@ -79,7 +97,7 @@ export async function createInstagramOrder(db: PrismaClient, data: FormData, clo
   });
 }
 
-export async function findInstagramOrder(db: PrismaClient, token: string) {
+export async function findConfirmationOrder(db: PrismaClient, token: string) {
   if (!validToken(token)) return null;
   return db.order.findUnique({ where: { confirmationHash: hash(token) }, include: orderDetails });
 }
@@ -94,7 +112,7 @@ export function linkExpired(expiresAt: Date | null, now: Date) {
   return !expiresAt || expiresAt <= now;
 }
 
-export async function confirmInstagramOrder(
+export async function confirmLinkedOrder(
   db: PrismaClient, token: string, data: FormData, clock = () => new Date(),
 ): Promise<FormState> {
   const invalid = { form: "Dieser Bestätigungslink ist ungültig oder abgelaufen." };
@@ -108,7 +126,7 @@ export async function confirmInstagramOrder(
       const confirmedAt = clock();
       if (!order || linkExpired(order.confirmationExpiresAt, confirmedAt)) return { errors: invalid };
       if (order.status === "CONFIRMED") return { message: "Bestellung bestätigt." };
-      if (!order.instagramCustomerType) throw new Error("Kundentyp der Instagram-Anfrage fehlt.");
+      if (!order.instagramCustomerType) throw new Error("Kundentyp der Anfrage fehlt.");
 
       const errors: Record<string, string> = {};
       for (const { product } of order.positions) {

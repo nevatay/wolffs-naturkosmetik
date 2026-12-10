@@ -1,12 +1,13 @@
+import { salesChannelLabel } from "@/lib/sales-channel";
 import { connection } from "next/server";
 import { db } from "@/lib/db";
-import { findInstagramOrder, linkExpired } from "@/lib/instagram";
+import { findConfirmationOrder, linkExpired } from "@/lib/instagram";
 import { getInventory } from "@/lib/inventory";
 import { allergenRevision, allergenVersion } from "@/lib/orders";
 import { ConfirmForm } from "./confirm-form";
 import { confirmAction } from "./actions";
 
-export const metadata = { title: "Instagram-Bestellung bestätigen", robots: { index: false, follow: false } };
+export const metadata = { title: "Bestellung bestätigen", robots: { index: false, follow: false } };
 
 const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Berlin" });
@@ -14,7 +15,7 @@ const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeStyle: "s
 export default async function ConfirmationPage({ params }: { params: Promise<{ token: string }> }) {
   await connection();
   const { token } = await params;
-  const order = await findInstagramOrder(db, token);
+  const order = await findConfirmationOrder(db, token);
   if (!order || linkExpired(order.confirmationExpiresAt, new Date())) {
     return <main className="shell dashboard checkout">
       <h1>Bestätigungslink ungültig</h1>
@@ -33,7 +34,7 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ t
 
   return (
     <main className="shell dashboard checkout">
-      <h1>{confirmed ? `Bestellung #${order.id} bestätigt` : "Instagram-Bestellung bestätigen"}</h1>
+      <h1>{confirmed ? `Bestellung #${order.id} bestätigt` : `${salesChannelLabel[order.channel]}-Bestellung bestätigen`}</h1>
       <section className="panel">
         {confirmed && order.paymentDueAt && (
           <p>Bitte bezahle bis zum <time dateTime={order.paymentDueAt.toISOString()}>{date.format(order.paymentDueAt)} Uhr</time>.</p>

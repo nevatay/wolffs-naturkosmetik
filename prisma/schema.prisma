@@ -45,6 +45,8 @@ enum CustomerType {
 enum SalesChannel {
   WEBSITE
   INSTAGRAM
+  EMAIL
+  FAIR
 }
 
 enum OrderStatus {
