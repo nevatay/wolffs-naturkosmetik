@@ -36,10 +36,12 @@ enum CustomerType {
 
 enum SalesChannel {
   WEBSITE
+  INSTAGRAM
 }
 
 enum OrderStatus {
   CONFIRMED
+  PENDING
 }
 
 enum PriceType {
@@ -56,16 +58,18 @@ model Customer {
 }
 
 model Order {
-  id           Int             @id @default(autoincrement())
-  requestId    String          @unique
-  customerId   Int
-  customer     Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  orderedAt    DateTime
-  channel      SalesChannel
-  status       OrderStatus
-  confirmedAt  DateTime
-  paymentDueAt DateTime?
-  positions    OrderPosition[]
+  id                    Int             @id @default(autoincrement())
+  requestId             String          @unique
+  customerId            Int
+  customer              Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orderedAt             DateTime
+  channel               SalesChannel
+  status                OrderStatus
+  confirmedAt           DateTime?
+  confirmationHash      String?         @unique
+  confirmationExpiresAt DateTime?
+  paymentDueAt          DateTime?
+  positions             OrderPosition[]
 
   @@index([customerId])
 }

@@ -14,27 +14,8 @@ export function allergenVersion(text: string) {
   return createHash("sha256").update(text).digest("hex");
 }
 
-class CheckoutValidation extends Error {
-  constructor(readonly errors: Record<string, string>) {
-    super("Ungültige Bestellung");
-  }
-}
-
-export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Promise<CheckoutState> {
-  const name = field(data, "name");
-  const email = field(data, "email").toLowerCase();
-  const requestId = field(data, "requestId");
-  const errors: Record<string, string> = {};
+export function readQuantities(data: FormData, errors: Record<string, string>) {
   const quantities = new Map<number, number>();
-
-  if (!name || name.length > 200) errors.name = "Bitte gib einen Namen mit höchstens 200 Zeichen ein.";
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    errors.email = "Bitte gib eine gültige E-Mail-Adresse ein.";
-  }
-  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(requestId)) {
-    errors.form = "Bitte lade die Bestellseite neu.";
-  }
-
   for (const key of new Set(data.keys())) {
     if (!key.startsWith("quantity-")) continue;
     const value = field(data, key);
@@ -49,6 +30,33 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Prom
     }
   }
   if (!quantities.size) errors.products ??= "Bitte wähle mindestens ein Produkt aus.";
+  return quantities;
+}
+
+export function remainingQuantity(quantity: number, availableStock: number) {
+  return quantity - Math.min(quantity, Math.max(0, availableStock));
+}
+
+class CheckoutValidation extends Error {
+  constructor(readonly errors: Record<string, string>) {
+    super("Ungültige Bestellung");
+  }
+}
+
+export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Promise<CheckoutState> {
+  const name = field(data, "name");
+  const email = field(data, "email").toLowerCase();
+  const requestId = field(data, "requestId");
+  const errors: Record<string, string> = {};
+  if (!name || name.length > 200) errors.name = "Bitte gib einen Namen mit höchstens 200 Zeichen ein.";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.email = "Bitte gib eine gültige E-Mail-Adresse ein.";
+  }
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(requestId)) {
+    errors.form = "Bitte lade die Bestellseite neu.";
+  }
+
+  const quantities = readQuantities(data, errors);
   if (Object.keys(errors).length) return { errors };
 
   try {
@@ -94,7 +102,7 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Prom
                   quantity,
                   unitPriceCents: product.priceCents,
                   priceType: "B2C",
-                  openQuantity: quantity - Math.min(quantity, Math.max(0, product.availableStock)),
+                  openQuantity: remainingQuantity(quantity, product.availableStock),
                   confirmedAllergenInfo: product.allergenInfo || null,
                 };
               }),

@@ -8,7 +8,7 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 |---|---|---|---|---|
 | F-001 | **Produktion einbuchen und Bestand prüfen.** Nina legt bei Bedarf ein Produkt mit regulärem Verkaufspreis, Allergen-Information und individuellem Mindestbestand an. Sie erfasst produzierte Menge, Herstellungsdatum und Mindesthaltbarkeitsdatum einer Charge und sieht danach den verfügbaren Bestand. | 1 | fertig | BR-02, BR-03 · Produkt, Charge |
 | F-002 | **Website-Bestellung abschicken.** Die Kundin gibt ihre Kundendaten an, wählt Produkte und bestätigt bei relevanten Inhaltsstoffen die Allergen-Information. Mit „Bestellung abschicken“ wird die Bestellung verbindlich. Die App reserviert sofort die verfügbare Menge im gemeinsamen Bestand und zeigt die fehlende Menge als offenen Bedarf. Für Privatkundinnen beginnt die Zahlungsfrist von 48 Stunden mit der verbindlichen Bestellung. | 1 | fertig | BR-01, BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
-| F-003 | **Kundendaten pflegen und Instagram-Bestellung bestätigen lassen.** Nina findet den passenden Kundeneintrag oder legt ihn an. Sie kann Name, Kundentyp, E-Mail und den Instagram-Handle, falls vorhanden, pflegen. Sie erfasst die Anfrage und versendet den Bestätigungslink. Die Kundin bestätigt innerhalb von 24 Stunden ausdrücklich und bestätigt vorher gegebenenfalls die Allergen-Information. Erst dann reserviert die App sofort die verfügbare Menge, zeigt Fehlmengen als offenen Bedarf und startet für Privatkundinnen die Zahlungsfrist von 48 Stunden. Läuft der Link ab, bleibt die Ware frei. | 1 | offen | BR-01, BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
+| F-003 | **Kundendaten pflegen und Instagram-Bestellung bestätigen lassen.** Nina findet den passenden Kundeneintrag oder legt ihn an. Sie kann Name, Kundentyp, E-Mail und den Instagram-Handle, falls vorhanden, pflegen. Sie erfasst die Anfrage und versendet den Bestätigungslink. Die Kundin bestätigt innerhalb von 24 Stunden ausdrücklich und bestätigt vorher gegebenenfalls die Allergen-Information. Erst dann reserviert die App sofort die verfügbare Menge, zeigt Fehlmengen als offenen Bedarf und startet für Privatkundinnen die Zahlungsfrist von 48 Stunden. Läuft der Link ab, bleibt die Ware frei. | 1 | fertig | BR-01, BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
 | F-004 | **Bestellung ausliefern und Chargen nachvollziehen.** Nina erfasst eine vollständige oder teilweise Lieferung. Die App verwendet automatisch zuerst die Charge mit dem frühesten Mindesthaltbarkeitsdatum und kann eine Bestellposition aus mehreren Chargen beliefern. Nina kann je Kundin und Bestellposition nachvollziehen, welche Menge aus welcher Charge geliefert wurde. Offene Mengen bleiben sichtbar, damit sie über Nachproduktion und Liefertermin entscheiden kann. | 1 | offen | BR-02, BR-03 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
 | F-005 | **Wiederverkäuferbestellung zu vereinbarten Konditionen erfassen.** Nina hinterlegt Mindestbestellmenge, Rabatt, Zahlungsziel und Gültigkeitszeitraum je Wiederverkäufer. Erreicht die Summe aller Stückzahlen die Mindestbestellmenge, gelten die vereinbarten B2B-Konditionen. Darunter gilt automatisch der B2C-Preis. Neue Vereinbarungen gelten ab ihrem Gültigkeitsdatum für neue Bestellungen. Bestehende Bestellungen behalten ihre Konditionen. Ein Test für „Grüne Ecke“ prüft den Wechsel von 30 auf 14 Tage mit zusätzlichen 2 % Rabatt und den Erhalt der bisherigen Konditionen bei älteren Bestellungen. | 1 | offen | BR-04 · Kunde, Konditionsvereinbarung, Bestellung, Bestellposition, Produkt |
 | F-006 | **Rechnung erstellen und Zahlungen verbuchen.** Nina erstellt zu einer Bestellung die zugehörige Rechnung mit Gesamtbetrag und Fälligkeit. Die App übernimmt die geltende Zahlungsfrist. Nina erfasst eine oder mehrere Zahlungen mit Eingangsdatum, Betrag und Zahlungsart. Die App zeigt den offenen Betrag und den Status „offen“, „teilweise bezahlt“ oder „bezahlt“. | 2 | offen | BR-01, BR-04 · Kunde, Konditionsvereinbarung, Bestellung, Bestellposition, Rechnung, Zahlung |
@@ -44,6 +44,25 @@ Im Browser geprüft. Alle sechs Prüfungen waren erfolgreich.
 | Automatische Bestandsreservierung | Von den 40 bestellten Stück wurden 35 automatisch reserviert. |
 | Offener Bedarf | Die fehlenden 5 Stück wurden als offener Bedarf angezeigt. |
 | Mindestbestandswarnung | Die Bestandsübersicht zeigte die Warnung an, als der verfügbare Bestand unter dem Mindestbestand lag. |
+
+## Tests für F-003
+
+Die automatisierten Tests prüfen Kundenpflege, die Fristen aus BR-01, die Allergenbestätigung und den gemeinsamen Bestand nach BR-02. Ein lokaler HTTP-Test mit temporärer Datenbank hat Kundensuche, Anfrage, Link, Allergenpflicht, Bestätigung und Anzeige des offenen Bedarfs über die App geprüft.
+
+Am 10.12.2026 wurden folgende Prüfungen im Browser erfolgreich durchgeführt.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Kundeneintrag anlegen | Der neue Eintrag ließ sich speichern und erschien in der Kundenliste. |
+| Kundenauswahl | Ein Klick auf den Eintrag wählte die Kundin aus und gab das Instagram-Formular frei. |
+| Bestätigungslink | Der Link wurde erstellt und die Gültigkeit von 24 Stunden angezeigt. |
+| Allergenhinweis | Der erforderliche Allergenhinweis musste vor der Bestellung bestätigt werden. |
+| Bestellbestätigung | Die Bestellung wurde verbindlich bestätigt. Die Zahlungsfrist betrug 48 Stunden ab der Bestätigung. |
+| Bestätigungsseite neu laden | Die Bestätigungsseite ließ sich erneut laden. Eine lesende Datenbankprüfung ergab für die Kundin genau eine Instagram-Bestellung. |
+
+Bestellung Nr. 4 ist bestätigt. Die Datenbank enthält 3 bestellte, 0 reservierte und 3 offene Stück.
+
+Am selben Tag liefen alle 11 automatisierten Tests und der Produktionsbuild erfolgreich durch.
 
 ## Offene Fragen
 

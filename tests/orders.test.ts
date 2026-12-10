@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client";
 import { bookBatch, getInventory } from "../lib/inventory";
+import { confirmInstagramOrder, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
 import { allergenVersion, submitWebsiteOrder } from "../lib/orders";
 
 const directory = mkdtempSync(join(tmpdir(), "wolffs-orders-"));
@@ -80,6 +81,7 @@ test("BR-01: Abschicken bestätigt Website-Bestellung und startet die Zahlungsfr
   const order = await db.order.findUniqueOrThrow({
     where: { id: result.order.id }, include: { customer: true, positions: true },
   });
+  assert.ok(order.confirmedAt);
   assert.equal(order.channel, "WEBSITE");
   assert.equal(order.status, "CONFIRMED");
   assert.equal(order.orderedAt.getTime(), order.confirmedAt.getTime());
@@ -150,4 +152,86 @@ test("Ungültige, leere oder unbekannte Positionen werden abgewiesen", async () 
   assert.ok((await submitWebsiteOrder(db, checkout([[item.id, -1]]))).errors?.products);
   assert.ok((await submitWebsiteOrder(db, checkout([[2_147_483_647, 1]]))).errors?.products);
   assert.equal((await getInventory(db, [item.id]))[0].availableStock, 2);
+});
+
+test("F-003: Kundendaten lassen sich anlegen und pflegen, E-Mail-Adressen bleiben eindeutig", async () => {
+  const email = `${randomUUID()}@example.test`;
+  const data = form({ name: "Testkundin", email: email.toUpperCase(), type: "PRIVATE", contactHandle: "@test.kundin" });
+  assert.ok((await saveCustomer(db, data)).message);
+  const customer = await db.customer.findUniqueOrThrow({ where: { email } });
+  assert.equal(customer.contactHandle, "test.kundin");
+  assert.ok((await saveCustomer(db, data)).errors?.email);
+  data.set("customerId", String(customer.id));
+  data.set("name", "Testbetrieb");
+  data.set("type", "RESELLER");
+  data.set("contactHandle", "");
+  assert.ok((await saveCustomer(db, data)).message);
+  const updated = await db.customer.findUniqueOrThrow({ where: { email } });
+  assert.equal(updated.name, "Testbetrieb");
+  assert.equal(updated.type, "RESELLER");
+  assert.equal(updated.contactHandle, null);
+});
+
+test("BR-01 und BR-02: Instagram reserviert erst nach ausdrücklicher Bestätigung mit gültigem Hinweis", async () => {
+  const item = await product("Instagram-Produkt", 5, "Duftstoff");
+  const customer = await db.customer.create({ data: { name: "Testkundin", email: `${randomUUID()}@example.test` } });
+  const result = await createInstagramOrder(db, form({ customerId: String(customer.id), [`quantity-${item.id}`]: "4" }));
+  assert.match(result.token ?? "", /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(result.token);
+  const token = result.token;
+  const pending = await findInstagramOrder(db, token);
+  assert.ok(pending);
+  assert.equal(pending.channel, "INSTAGRAM");
+  assert.equal(pending.status, "PENDING");
+  assert.equal(pending.confirmationHash, createHash("sha256").update(token).digest("hex"));
+  assert.equal(pending.confirmationExpiresAt?.getTime(), pending.orderedAt.getTime() + 24 * 60 * 60 * 1000);
+  assert.equal(pending.confirmedAt, null);
+  assert.equal(pending.paymentDueAt, null);
+  assert.equal((await getInventory(db, [item.id]))[0].availableStock, 5);
+  assert.equal((await getInventory(db, [item.id]))[0].openDemand, 0);
+  assert.ok((await confirmInstagramOrder(db, "A".repeat(43), form({}))).errors?.form);
+
+  const key = `allergen-${item.id}`;
+  assert.ok((await confirmInstagramOrder(db, token, form({}))).errors?.[key]);
+  const stale = form({ [key]: allergenVersion("Duftstoff") });
+  await db.product.update({ where: { id: item.id }, data: { allergenInfo: "Duftstoff und Mandelöl" } });
+  assert.ok((await confirmInstagramOrder(db, token, stale)).errors?.[key]);
+  assert.equal((await findInstagramOrder(db, token))?.status, "PENDING");
+
+  assert.ok((await submitWebsiteOrder(db, checkout([[item.id, 3]], { [key]: allergenVersion("Duftstoff und Mandelöl") }))).order);
+  const now = new Date(pending.orderedAt.getTime() + 60_000);
+  const confirmation = form({ [key]: allergenVersion("Duftstoff und Mandelöl") });
+  const results = await Promise.all([
+    confirmInstagramOrder(db, token, confirmation, () => now),
+    confirmInstagramOrder(db, token, confirmation, () => new Date(now.getTime() + 1)),
+  ]);
+  assert.ok(results.every((entry) => entry.message));
+  const order = await findInstagramOrder(db, token);
+  assert.ok(order?.confirmedAt);
+  assert.equal(order.status, "CONFIRMED");
+  assert.equal(order.paymentDueAt?.getTime(), order.confirmedAt.getTime() + 48 * 60 * 60 * 1000);
+  assert.equal(order.positions[0].openQuantity, 2);
+  assert.equal(order.positions[0].confirmedAllergenInfo, "Duftstoff und Mandelöl");
+  const [inventory] = await getInventory(db, [item.id]);
+  assert.equal(inventory.availableStock, 0);
+  assert.equal(inventory.reservedStock, 5);
+  assert.equal(inventory.openDemand, 2);
+});
+
+test("BR-01: an der 24-Stunden-Grenze läuft der Instagram-Link ab und der Bestand bleibt frei", async () => {
+  const item = await product("Verfallene Anfrage", 5);
+  const customer = await db.customer.create({ data: {
+    name: "Testbetrieb", email: `${randomUUID()}@example.test`, type: "RESELLER",
+  } });
+  const data = form({ customerId: String(customer.id), [`quantity-${item.id}`]: "2" });
+  const result = await createInstagramOrder(db, data);
+  assert.ok(result.token && result.expiresAt);
+  assert.ok((await confirmInstagramOrder(db, result.token, form({}), () => new Date(result.expiresAt!))).errors?.form);
+  assert.equal((await findInstagramOrder(db, result.token))?.status, "PENDING");
+  assert.equal((await getInventory(db, [item.id]))[0].availableStock, 5);
+  const other = await createInstagramOrder(db, data);
+  assert.ok(other.token);
+  assert.notEqual(other.token, result.token);
+  assert.ok((await confirmInstagramOrder(db, other.token, form({}))).message);
+  assert.equal((await findInstagramOrder(db, other.token))?.paymentDueAt, null);
 });

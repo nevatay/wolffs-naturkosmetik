@@ -1,0 +1,28 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { db } from "@/lib/db";
+import type { FormState } from "@/lib/inventory";
+import { createInstagramOrder, saveCustomer, type InstagramState } from "@/lib/instagram";
+
+export async function saveCustomerAction(_state: FormState, data: FormData): Promise<FormState> {
+  const values = Object.fromEntries(data);
+  try {
+    const result = await saveCustomer(db, data);
+    if (!result.errors) revalidatePath("/instagram");
+    return { ...result, values };
+  } catch {
+    return { errors: { form: "Die Kundendaten konnten nicht gespeichert werden." }, values };
+  }
+}
+
+export async function createInstagramAction(_state: InstagramState, data: FormData): Promise<InstagramState> {
+  const values = Object.fromEntries(data);
+  try {
+    const result = await createInstagramOrder(db, data);
+    if (!result.errors) revalidatePath("/instagram");
+    return result.errors ? { ...result, values } : result;
+  } catch {
+    return { errors: { form: "Die Anfrage konnte nicht gespeichert werden." }, values };
+  }
+}

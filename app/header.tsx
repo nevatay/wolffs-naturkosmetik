@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Boxes, Leaf, ShoppingBag } from "lucide-react";
+import { Boxes, Leaf, ShoppingBag, Users } from "lucide-react";
 
-export function Header({ active }: { active: "inventory" | "order" }) {
+export function Header({ active }: { active: "inventory" | "order" | "instagram" }) {
   return (
     <header className="topbar">
       <div className="shell topbar-inner">
@@ -12,6 +12,9 @@ export function Header({ active }: { active: "inventory" | "order" }) {
           </Link>
           <Link href="/bestellen" aria-current={active === "order" ? "page" : undefined}>
             <ShoppingBag size={17} aria-hidden="true" /> Website-Bestellung
+          </Link>
+          <Link href="/instagram" aria-current={active === "instagram" ? "page" : undefined}>
+            <Users size={17} aria-hidden="true" /> Kunden &amp; Instagram
           </Link>
         </nav>
       </div>

@@ -1,0 +1,136 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PrismaClient } from "../generated/prisma/client";
+import { field, getInventory, integer, type FormState } from "./inventory";
+import { allergenVersion, readQuantities, remainingQuantity } from "./orders";
+
+const hour = 60 * 60 * 1000;
+const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+const validToken = (token: string) => /^[\w-]{43}$/.test(token);
+const orderDetails = {
+  customer: { select: { type: true } },
+  positions: { include: { product: { select: { id: true, name: true, allergenInfo: true } } } },
+} as const;
+
+export async function saveCustomer(db: PrismaClient, data: FormData): Promise<FormState> {
+  const name = field(data, "name");
+  const email = field(data, "email").toLowerCase();
+  const type = field(data, "type");
+  const contactHandle = field(data, "contactHandle").replace(/^@/, "") || null;
+  const rawId = field(data, "customerId");
+  const id = integer(rawId);
+  const errors: Record<string, string> = {};
+  if (!name || name.length > 200) errors.name = "Bitte gib einen Namen mit höchstens 200 Zeichen ein.";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "Bitte gib eine gültige E-Mail-Adresse ein.";
+  if (type !== "PRIVATE" && type !== "RESELLER") errors.type = "Bitte wähle einen Kundentyp.";
+  if (contactHandle && !/^[a-z0-9._]{1,30}$/i.test(contactHandle)) errors.contactHandle = "Bitte prüfe den Instagram-Nutzernamen.";
+  if (rawId && !id) errors.form = "Dieser Kundeneintrag wurde nicht gefunden.";
+  if (Object.keys(errors).length || (type !== "PRIVATE" && type !== "RESELLER")) return { errors };
+
+  const values = { name, email, type, contactHandle } as const;
+  try {
+    if (id) await db.customer.update({ where: { id }, data: values });
+    else await db.customer.create({ data: values });
+    return { message: "Kundendaten gespeichert." };
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error) {
+      if (error.code === "P2002") return { errors: { email: "Diese E-Mail-Adresse gehört bereits zu einem Kundeneintrag." } };
+      if (error.code === "P2025") return { errors: { form: "Dieser Kundeneintrag wurde nicht gefunden." } };
+    }
+    throw error;
+  }
+}
+
+export type InstagramState = FormState & { token?: string; expiresAt?: string };
+
+export async function createInstagramOrder(db: PrismaClient, data: FormData): Promise<InstagramState> {
+  const customerId = integer(field(data, "customerId"));
+  const errors: Record<string, string> = {};
+  const quantities = readQuantities(data, errors);
+  if (!customerId) errors.customerId = "Bitte wähle eine Kundin oder einen Kunden.";
+  if (!customerId || Object.keys(errors).length) return { errors };
+
+  const [customer, products] = await Promise.all([
+    db.customer.findUnique({ where: { id: customerId }, select: { id: true } }),
+    db.product.findMany({ where: { id: { in: [...quantities.keys()] } }, select: { id: true, priceCents: true } }),
+  ]);
+  if (!customer) return { errors: { customerId: "Dieser Kundeneintrag wurde nicht gefunden." } };
+  if (products.length !== quantities.size) return { errors: { products: "Ein ausgewähltes Produkt wurde nicht gefunden." } };
+
+  const token = randomBytes(32).toString("base64url");
+  const orderedAt = new Date();
+  const expiresAt = new Date(orderedAt.getTime() + 24 * hour);
+  await db.order.create({
+    data: {
+      requestId: randomUUID(), customerId, orderedAt, channel: "INSTAGRAM", status: "PENDING",
+      confirmationHash: hash(token), confirmationExpiresAt: expiresAt,
+      positions: { create: products.map(({ id, priceCents }) => {
+        const quantity = quantities.get(id)!;
+        return { productId: id, quantity, openQuantity: quantity, unitPriceCents: priceCents, priceType: "B2C" };
+      }) },
+    },
+  });
+  return { token, expiresAt: expiresAt.toISOString() };
+}
+
+export async function findInstagramOrder(db: PrismaClient, token: string) {
+  if (!validToken(token)) return null;
+  return db.order.findUnique({ where: { confirmationHash: hash(token) }, include: orderDetails });
+}
+
+class ConfirmationError extends Error {
+  constructor(readonly errors: Record<string, string>) {
+    super("Bestätigung fehlgeschlagen");
+  }
+}
+
+export function linkExpired(expiresAt: Date | null, now: Date) {
+  return !expiresAt || expiresAt <= now;
+}
+
+export async function confirmInstagramOrder(
+  db: PrismaClient, token: string, data: FormData, clock = () => new Date(),
+): Promise<FormState> {
+  const invalid = { form: "Dieser Bestätigungslink ist ungültig oder abgelaufen." };
+  if (!validToken(token)) return { errors: invalid };
+  const confirmationHash = hash(token);
+  try {
+    return await db.$transaction(async (tx) => {
+      // Acquire SQLite's write lock before reading shared stock or evaluating the deadline.
+      await tx.order.updateMany({ where: { confirmationHash, status: "PENDING" }, data: { status: "PENDING" } });
+      const order = await tx.order.findUnique({ where: { confirmationHash }, include: orderDetails });
+      const confirmedAt = clock();
+      if (!order || linkExpired(order.confirmationExpiresAt, confirmedAt)) return { errors: invalid };
+      if (order.status === "CONFIRMED") return { message: "Bestellung bestätigt." };
+
+      const errors: Record<string, string> = {};
+      for (const { product } of order.positions) {
+        const key = `allergen-${product.id}`;
+        if (product.allergenInfo && data.get(key) !== allergenVersion(product.allergenInfo)) {
+          errors[key] = "Bitte bestätige den aktuellen Allergenhinweis.";
+        }
+      }
+      if (Object.keys(errors).length) throw new ConfirmationError(errors);
+
+      const products = await getInventory(tx, order.positions.map(({ productId }) => productId));
+      const stock = new Map(products.map(({ id, availableStock }) => [id, availableStock]));
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: "CONFIRMED", confirmedAt,
+          paymentDueAt: order.customer.type === "PRIVATE" ? new Date(confirmedAt.getTime() + 48 * hour) : null,
+          positions: { update: order.positions.map(({ id, product, quantity }) => ({
+            where: { id },
+            data: {
+              openQuantity: remainingQuantity(quantity, stock.get(product.id)!),
+              confirmedAllergenInfo: product.allergenInfo || null,
+            },
+          })) },
+        },
+      });
+      return { message: "Bestellung bestätigt." };
+    });
+  } catch (error) {
+    if (error instanceof ConfirmationError) return { errors: error.errors };
+    throw error;
+  }
+}

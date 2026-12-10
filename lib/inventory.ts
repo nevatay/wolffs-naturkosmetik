@@ -81,7 +81,7 @@ export async function getInventory(db: Pick<PrismaClient, "product">, productIds
     orderBy: [{ name: "asc" }, { id: "asc" }],
     include: {
       batches: { orderBy: [{ bestBefore: "asc" }, { id: "asc" }] },
-      positions: { select: { quantity: true, openQuantity: true } },
+      positions: { where: { order: { status: "CONFIRMED" } }, select: { quantity: true, openQuantity: true } },
     },
   });
   return products.map(({ positions, ...product }) => {

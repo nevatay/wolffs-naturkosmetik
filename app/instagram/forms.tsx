@@ -1,0 +1,98 @@
+"use client";
+
+import { useActionState, useState, useSyncExternalStore } from "react";
+import { Feedback, Field, value } from "../forms";
+import { createInstagramAction, saveCustomerAction } from "./actions";
+
+type Customer = { id: number; name: string; email: string; type: string; contactHandle: string | null };
+type Product = { id: number; name: string };
+const subscribe = () => () => {};
+const browserOrigin = () => window.location.origin;
+const serverOrigin = () => "";
+
+export function CustomerForm({ customer }: { customer?: Customer }) {
+  const [state, action, pending] = useActionState(saveCustomerAction, {});
+  const current = (name: keyof Customer, fallback = "") =>
+    state.values ? value(state, name) : String(customer?.[name] ?? fallback);
+
+  return (
+    <form className="panel" action={action}>
+      <h2>{customer ? "Kundendaten bearbeiten" : "Kundeneintrag anlegen"}</h2>
+      <input type="hidden" name="customerId" value={customer?.id ?? ""} />
+      <fieldset disabled={pending}>
+        <Field name="name" label="Name" error={state.errors?.name}>
+          {(props) => <input {...props} maxLength={200} defaultValue={current("name")} />}
+        </Field>
+        <Field name="email" label="E-Mail-Adresse" error={state.errors?.email}>
+          {(props) => <input {...props} type="email" maxLength={254} defaultValue={current("email")} />}
+        </Field>
+        <Field name="type" label="Kundentyp" error={state.errors?.type}>
+          {(props) => <select {...props} defaultValue={current("type", "PRIVATE")}>
+            <option value="PRIVATE">Privatkunde</option><option value="RESELLER">Wiederverkäufer</option>
+          </select>}
+        </Field>
+        <Field name="contactHandle" label="Instagram-Handle" required={false} error={state.errors?.contactHandle}>
+          {(props) => <input {...props} maxLength={31} defaultValue={current("contactHandle")} />}
+        </Field>
+        <button>{pending ? "Wird gespeichert …" : "Kundendaten speichern"}</button>
+      </fieldset>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+export function InstagramForm({ customer, products, publicOrigin }: {
+  customer?: Customer;
+  products: Product[];
+  publicOrigin?: string;
+}) {
+  const [state, action, pending] = useActionState(createInstagramAction, {});
+  const [copyStatus, setCopyStatus] = useState("");
+  const origin = useSyncExternalStore(subscribe, browserOrigin, serverOrigin);
+  if (state.token) {
+    const path = `/bestaetigen/${state.token}`;
+    const link = `${publicOrigin?.replace(/\/$/, "") || origin}${path}`;
+    return (
+      <section className="panel">
+        <h2>Bestätigungslink erstellt</h2>
+        <p>Schicke den Link per Instagram-DM. Er gilt bis {new Intl.DateTimeFormat("de-DE", {
+          dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin",
+        }).format(new Date(state.expiresAt!))} Uhr.</p>
+        <Field name="confirmation-link" label="Bestätigungslink" required={false}>
+          {(props) => <input {...props} value={link} readOnly onFocus={(event) => event.target.select()} />}
+        </Field>
+        <button type="button" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            setCopyStatus("Link kopiert.");
+          } catch {
+            setCopyStatus("Markiere den Link im Feld und kopiere ihn manuell.");
+          }
+        }}>Link kopieren</button>
+        <p className="muted" role="status">{copyStatus}</p>
+        <button type="button" className="ml-2" onClick={() => window.location.reload()}>Weitere Anfrage erfassen</button>
+        <a className="checkout-link block" href={path} target="_blank" rel="noreferrer">Bestätigungsseite öffnen</a>
+      </section>
+    );
+  }
+  return (
+    <form className="panel" action={action}>
+      <h2>Instagram-Anfrage erfassen</h2>
+      {!customer && <p className="muted">Wähle einen Kundeneintrag aus der Suche.</p>}
+      {!products.length && <p className="muted">Lege zuerst ein Produkt unter „Produktion &amp; Bestand“ an.</p>}
+      <fieldset disabled={pending || !customer || !products.length}>
+        <input type="hidden" name="customerId" value={customer?.id ?? ""} />
+        {customer && <p>{customer.name}</p>}
+        {state.errors?.customerId && <p className="error" role="alert">{state.errors.customerId}</p>}
+        {state.errors?.products && <p className="error" role="alert">{state.errors.products}</p>}
+        {products.map(({ id, name }) => (
+          <Field key={id} name={`quantity-${id}`} label={`${name} (Stück)`} required={false} error={state.errors?.[`quantity-${id}`]}>
+            {(props) => <input {...props} type="number" min="0" max={2_147_483_647} step="1" defaultValue={value(state, `quantity-${id}`)} />}
+          </Field>
+        ))}
+        <button>{pending ? "Link wird erstellt …" : "Bestätigungslink erstellen"}</button>
+      </fieldset>
+      <Feedback state={state} />
+    </form>
+  );
+}

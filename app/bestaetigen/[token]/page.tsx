@@ -1,0 +1,52 @@
+import { connection } from "next/server";
+import { db } from "@/lib/db";
+import { findInstagramOrder, linkExpired } from "@/lib/instagram";
+import { allergenVersion } from "@/lib/orders";
+import { ConfirmForm } from "./confirm-form";
+import { confirmAction } from "./actions";
+
+export const metadata = { title: "Instagram-Bestellung bestätigen", robots: { index: false, follow: false } };
+
+const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Berlin" });
+
+export default async function ConfirmationPage({ params }: { params: Promise<{ token: string }> }) {
+  await connection();
+  const { token } = await params;
+  const order = await findInstagramOrder(db, token);
+  if (!order || linkExpired(order.confirmationExpiresAt, new Date())) {
+    return <main className="shell dashboard checkout">
+      <h1>Bestätigungslink ungültig</h1>
+      <section className="panel empty"><p>Dieser Link ist ungültig oder abgelaufen.</p></section>
+    </main>;
+  }
+
+  const confirmed = order.status === "CONFIRMED";
+  const allergens = order.positions.flatMap(({ product }) => product.allergenInfo ? [{
+    id: product.id, name: product.name, text: product.allergenInfo, version: allergenVersion(product.allergenInfo),
+  }] : []);
+
+  return (
+    <main className="shell dashboard checkout">
+      <h1>{confirmed ? `Bestellung #${order.id} bestätigt` : "Instagram-Bestellung bestätigen"}</h1>
+      <section className="panel">
+        {confirmed && order.paymentDueAt && (
+          <p>Bitte bezahle bis zum <time dateTime={order.paymentDueAt.toISOString()}>{date.format(order.paymentDueAt)} Uhr</time>.</p>
+        )}
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th>{confirmed && <><th>Reserviert</th><th>Offen</th></>}</tr></thead>
+            <tbody>{order.positions.map((line) => (
+              <tr key={line.id}>
+                <th scope="row">{line.product.name}</th>
+                <td>{currency.format(line.unitPriceCents / 100)}</td><td>{line.quantity}</td>
+                {confirmed && <><td>{line.quantity - line.openQuantity}</td><td>{line.openQuantity}</td></>}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        {!confirmed && <ConfirmForm confirm={confirmAction.bind(null, token)} allergens={allergens} />}
+      </section>
+    </main>
+  );
+}
