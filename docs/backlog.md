@@ -64,6 +64,17 @@ Bestellung Nr. 4 ist bestätigt. Die Datenbank enthält 3 bestellte, 0 reservier
 
 Am selben Tag liefen alle 11 automatisierten Tests und der Produktionsbuild erfolgreich durch.
 
+### Nachprüfung der Kundensuche
+
+Am 10.12.2026 waren alle 25 automatisierten Tests sowie Code- und Typprüfung erfolgreich. Die Browserprüfung in Chromium lief mit einer separaten Kopie der Entwicklungsdatenbank.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Schreibweisen | Gemischte Groß- und Kleinschreibung, Umlaute und Ersatzschreibweisen wie „Gruene“ führten zu denselben Treffern. Automatisierte Tests prüften auch zusammengesetzte Umlautzeichen und die E-Mail-Suche. |
+| Trefferseiten | Im Browser waren alle 35 Treffer über zwei Seiten erreichbar. Ein automatisierter Test prüfte die vollständige, stabile Reihenfolge von 65 gleichnamigen Einträgen über drei Seiten. |
+| Gleicher Instagram-Handle | Beide Treffer mit demselben Handle waren gekennzeichnet und zeigten Name, E-Mail, Kundentyp und Kunden-ID. Die Suche funktionierte mit und ohne `@`. |
+| Auswahl und Suchkontext | Die Auswahl auf Seite 2 öffnete das richtige Bearbeitungsformular und behielt Suchbegriff sowie Seite bei. Eine neue Suche begann wieder auf Seite 1. |
+| Manueller Browsertest · konkreter Suchbegriff | Die Eingabe `GRUENE ECKE` fand den gespeicherten Test-Wiederverkäufer mit „Grüne Ecke“ im Namen. Beim Anklicken öffnete sich das richtige Kundenformular und `GRUENE ECKE` blieb im Suchfeld stehen. |
 
 ## Tests für F-004
 

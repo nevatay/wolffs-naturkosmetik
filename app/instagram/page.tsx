@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { searchCustomers } from "@/lib/customer-search";
 import { db } from "@/lib/db";
 import { berlinCalendarDate, getInventory, integer } from "@/lib/inventory";
 import { Header } from "../header";
@@ -10,20 +11,16 @@ const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFracti
 const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 
 export default async function InstagramPage({ searchParams }: {
-  searchParams: Promise<{ q?: string | string[]; customer?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; customer?: string | string[]; page?: string | string[] }>;
 }) {
   await connection();
   const params = await searchParams;
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 254) : "";
   const customerId = typeof params.customer === "string" ? integer(params.customer) : undefined;
+  const requestedPage = typeof params.page === "string" ? integer(params.page) ?? 1 : 1;
   const [customers, customer, products, orders] = await Promise.all([
     db.customer.findMany({
-      where: query ? { OR: [
-        { name: { contains: query } }, { email: { contains: query } },
-        { contactHandle: { contains: query.replace(/^@/, "") || query } },
-      ] } : undefined,
-      orderBy: [{ name: "asc" }, { id: "asc" }],
-      take: 30,
+      select: { id: true, name: true, email: true, type: true, contactHandle: true },
     }),
     customerId ? db.customer.findUnique({
       where: { id: customerId }, include: { agreements: { orderBy: { validFrom: "desc" } } },
@@ -47,13 +44,21 @@ export default async function InstagramPage({ searchParams }: {
   const inventory = productIds.length ? await getInventory(db, productIds, now) : [];
   const reservations = new Map(inventory.flatMap((product) => [...product.reservations]));
   const formKey = customer?.id ?? "new";
+  const { entries, total, page, pageCount } = searchCustomers(customers, query, requestedPage);
+  function resultsUrl(targetPage: number, selectedId?: number) {
+    const search = new URLSearchParams();
+    if (query) search.set("q", query);
+    if (targetPage > 1) search.set("page", String(targetPage));
+    if (selectedId) search.set("customer", String(selectedId));
+    return search.size ? `/instagram?${search}` : "/instagram";
+  }
 
   return (
     <>
       <Header active="instagram" />
       <main className="shell dashboard">
         <h1>Kunden &amp; Instagram</h1>
-        <section className="panel mb-5">
+        <section id="kundentreffer" className="panel mb-5 scroll-mt-4">
           <form action="/instagram">
             <div className="field">
               <label htmlFor="customer-search">Name, E-Mail oder Instagram-Handle</label>
@@ -61,24 +66,33 @@ export default async function InstagramPage({ searchParams }: {
             </div>
             <button>Suchen</button>
           </form>
-          {customers.length ? (
-            <ul className="mt-4 space-y-2">
-              {customers.map((entry) => {
-                const selection = new URLSearchParams({ customer: String(entry.id) });
-                if (query) selection.set("q", query);
-                return (
+          {entries.length ? (
+            <>
+              <p className="muted mt-4 tabular-nums">{total} {total === 1 ? "Treffer" : "Treffer insgesamt"}</p>
+              <ul className="mt-2 space-y-2">
+                {entries.map((entry) => (
                   <li key={entry.id}>
-                    <a className="inline-block rounded-md px-2 py-1 text-[var(--green)] underline hover:bg-[#e8eee1] aria-[current=true]:bg-[#e8eee1] aria-[current=true]:font-semibold"
+                    <a className="block rounded-md px-2 py-2 hover:bg-[#e8eee1] aria-[current=true]:bg-[#e8eee1]"
                       aria-current={entry.id === customer?.id ? "true" : undefined}
-                      href={`/instagram?${selection}#kundenauswahl`}>
-                      {entry.name} · {entry.email}{entry.contactHandle && ` · @${entry.contactHandle}`}
+                      href={`${resultsUrl(page, entry.id)}#kundenauswahl`}>
+                      <span className="font-semibold text-[var(--green)] underline">{entry.name}</span>
+                      <span className="muted block break-words">
+                        {entry.email} · {entry.type === "RESELLER" ? "Wiederverkäufer" : "Privatkunde"} · Kunden-ID {entry.id}
+                      </span>
+                      {entry.contactHandle && <span className="muted">
+                        @{entry.contactHandle}{entry.duplicateHandle && <span className="badge ml-2">Handle mehrfach vergeben</span>}
+                      </span>}
                     </a>
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+              {pageCount > 1 && <nav aria-label="Trefferseiten der Kundensuche" className="mt-3 flex flex-wrap items-center gap-2">
+                {page > 1 && <a rel="prev" href={`${resultsUrl(page - 1, customer?.id)}#kundentreffer`}>Zurück</a>}
+                <span className="muted tabular-nums">Seite {page} von {pageCount}</span>
+                {page < pageCount && <a rel="next" href={`${resultsUrl(page + 1, customer?.id)}#kundentreffer`}>Weiter</a>}
+              </nav>}
+            </>
           ) : <p className="muted mt-4">{query ? "Keine passenden Kundeneinträge gefunden." : "Noch keine Kundeneinträge vorhanden."}</p>}
-          {customers.length === 30 && <p className="muted mt-2">Bis zu 30 Treffer. Grenze die Suche bei Bedarf ein.</p>}
           {customer && <Link className="checkout-link" href="/instagram">Neuen Kundeneintrag anlegen</Link>}
         </section>
         {customer && (
