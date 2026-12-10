@@ -12,6 +12,7 @@ import { bookDelivery } from "../lib/deliveries";
 import { bookBatch, getInventory, updateProduct } from "../lib/inventory";
 import { confirmInstagramOrder as submitInstagramConfirmation, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
 import { allergenRevision, allergenVersion, checkoutRevision, submitWebsiteOrder } from "../lib/orders";
+import { bookPayment, createInvoice, invoiceBalance } from "../lib/invoices";
 import { saveAgreement } from "../lib/reseller";
 
 const directory = mkdtempSync(join(tmpdir(), "wolffs-orders-"));
@@ -548,6 +549,25 @@ test("BR-04: Grüne Ecke wechselt von 30 auf 14 Tage und erhält zwei Prozentpun
     where: { id: oldOrder.id }, include: { positions: true, resellerAgreement: true },
   });
   assert.deepEqual(storedOld, oldOrder);
+
+  const billedAt = () => new Date("2026-12-22T11:00:00Z");
+  for (const [order, cents] of [[oldOrder, 6966], [newOrder, 6810], [confirmed!, 6966]] as const) {
+    assert.ok((await createInvoice(db, order.id, form({ dueOn: "2027-01-31" }), billedAt)).message);
+    const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId: order.id } });
+    assert.equal(invoice.totalCents, BigInt(cents));
+    assert.deepEqual(invoice.dueAt, order.paymentDueAt);
+    assert.deepEqual(invoice.issuedAt, billedAt());
+    assert.equal(invoice.dueByDay, false);
+  }
+
+  assert.ok((await createInvoice(db, belowMinimum.id, form({}), billedAt)).errors?.dueOn);
+  assert.ok((await createInvoice(db, belowMinimum.id, form({ dueOn: "2026-02-30" }), billedAt)).errors?.dueOn);
+  assert.ok((await createInvoice(db, belowMinimum.id, form({ dueOn: "2026-12-23" }), billedAt)).message);
+  const manual = await db.invoice.findUniqueOrThrow({ where: { orderId: belowMinimum.id } });
+  assert.equal(manual.totalCents, BigInt(6450));
+  assert.equal(manual.dueByDay, true);
+  assert.equal(invoiceBalance(manual, BigInt(0), new Date("2026-12-23T22:59:59Z")).overdue, false);
+  assert.equal(invoiceBalance(manual, BigInt(0), new Date("2026-12-23T23:00:00Z")).overdue, true);
   assert.deepEqual(await findInstagramOrder(db, earlyRequest.token), earlyConfirmed);
 });
 
@@ -766,4 +786,124 @@ test("Kundenhistorie enthält beide Kanäle und behält Bestellungen bei einem K
   }
   const otherOrder = await db.order.findUniqueOrThrow({ where: { id: other.id } });
   assert.deepEqual((await getCustomerOrderHistory(db, otherOrder.customerId, now)).map(({ id }) => id), [other.id]);
+});
+
+test("F-006 · BR-01: Rechnung übernimmt 48 Stunden ab verbindlicher Bestätigung über den Sommerzeitwechsel", async () => {
+  const item = await product("Rechnung Sommerzeit", 10);
+  const customer = await db.customer.create({
+    data: { name: "Testkundin Rechnung", email: `${randomUUID()}@example.test` },
+  });
+  const request = await createInstagramOrder(db, form({
+    customerId: String(customer.id), [`quantity-${item.id}`]: "2",
+  }), () => new Date("2026-03-28T15:00:00Z"));
+  assert.ok(request.token);
+  const pending = await findInstagramOrder(db, request.token);
+  assert.ok(pending);
+  assert.ok((await createInvoice(db, pending.id, form({}))).errors?.form);
+  assert.equal(await db.invoice.count({ where: { orderId: pending.id } }), 0);
+
+  const confirmedAt = () => new Date("2026-03-28T22:00:00Z");
+  assert.ok((await confirmInstagramOrder(db, request.token, form({}), confirmedAt)).message);
+  const website = await submitWebsiteOrder(db, checkout([[item.id, 2]]), confirmedAt);
+  assert.ok(website.order);
+  const delivery = await bookDelivery(db, pending.id, form({
+    requestId: randomUUID(), [`quantity-${pending.positions[0].id}`]: "1",
+  }), confirmedAt);
+  assert.ok(delivery.message);
+
+  const issuedAt = () => new Date("2026-03-31T12:00:00Z");
+  for (const orderId of [pending.id, website.order.id]) {
+    const attempts = await Promise.all([
+      createInvoice(db, orderId, form({}), issuedAt),
+      createInvoice(db, orderId, form({}), issuedAt),
+    ]);
+    assert.ok(attempts.every((result) => result.message));
+    assert.equal(await db.invoice.count({ where: { orderId } }), 1);
+    const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId } });
+    assert.deepEqual(invoice.issuedAt, issuedAt());
+    assert.equal(invoice.dueAt.toISOString(), "2026-03-30T22:00:00.000Z");
+    assert.equal(invoice.totalCents, BigInt(2580));
+    assert.equal(invoiceBalance(invoice, BigInt(0), invoice.dueAt).overdue, false);
+    assert.equal(invoiceBalance(invoice, BigInt(0), issuedAt()).overdue, true);
+  }
+});
+
+test("F-006 · Teilzahlungen, späte Zahlung und gleichzeitige Buchungen", async () => {
+  const item = await product("Rechnung Teilzahlung", 3);
+  const checkoutResult = await submitWebsiteOrder(db, checkout([[item.id, 2]]), () => new Date("2026-12-01T10:00:00Z"));
+  assert.ok(checkoutResult.order);
+  const orderId = checkoutResult.order.id;
+  const now = () => new Date("2026-12-10T12:00:00Z");
+  assert.ok((await createInvoice(db, orderId, form({}), now)).message);
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId } });
+  const { id: invoiceId } = invoice;
+  const valid = { requestId: randomUUID(), receivedOn: "2026-12-09", amount: "5,01", method: "TRANSFER" };
+  const submit = (values: Record<string, string>) => bookPayment(db, invoiceId, form({ ...valid, ...values }), now);
+  const payments = () => db.payment.findMany({ where: { invoiceId }, orderBy: { id: "asc" } });
+
+  assert.equal(invoiceBalance(invoice, BigInt(0), now()).status, "offen");
+  for (const amount of ["0", "-1", "1.001", "1e1", "25,81"]) {
+    assert.ok((await submit({ amount })).errors?.amount, amount);
+  }
+  assert.ok((await submit({ receivedOn: "2026-12-11" })).errors?.receivedOn);
+  assert.ok((await submit({ receivedOn: "2026-11-31" })).errors?.receivedOn);
+  assert.ok((await submit({ method: "toString" })).errors?.method);
+  assert.ok((await submit({ requestId: "" })).errors?.form);
+  assert.equal((await payments()).length, 0);
+
+  assert.ok((await submit({})).message);
+  assert.ok((await submit({})).message);
+  const [partial] = await payments();
+  assert.equal((await payments()).length, 1);
+  assert.equal(partial.method, "TRANSFER");
+  assert.equal(partial.receivedOn.toISOString(), "2026-12-09T00:00:00.000Z");
+  assert.deepEqual(invoiceBalance(invoice, partial.amountCents, now()), {
+    remainingCents: BigInt(2079), status: "teilweise bezahlt", overdue: true,
+  });
+
+  const attempts = await Promise.all([
+    submit({ requestId: randomUUID(), amount: "20.79", method: "CASH" }),
+    submit({ requestId: randomUUID(), amount: "20.79", method: "CASH" }),
+  ]);
+  assert.equal(attempts.filter((result) => result.message).length, 1);
+  assert.equal(attempts.filter((result) => result.errors?.amount).length, 1);
+  const booked = await payments();
+  assert.equal(booked.length, 2);
+  assert.equal(booked[1].method, "CASH");
+  assert.deepEqual(invoiceBalance(invoice, booked[0].amountCents + booked[1].amountCents, now()), {
+    remainingCents: BigInt(0), status: "bezahlt", overdue: false,
+  });
+  assert.equal(await db.delivery.count({ where: { orderId } }), 0);
+});
+
+test("F-006 · Eine Rechnung über 0 Euro ist ohne Zahlungsbuchung beglichen", async () => {
+  const item = await product("Rechnung ohne Zahlbetrag", 1);
+  await db.product.update({ where: { id: item.id }, data: { priceCents: 0 } });
+  offers.set(item.id, checkoutRevision({ ...item, priceCents: 0 }));
+  const result = await submitWebsiteOrder(db, checkout([[item.id, 1]]));
+  assert.ok(result.order);
+  assert.ok((await createInvoice(db, result.order.id, form({}))).message);
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId: result.order.id } });
+  assert.deepEqual(invoiceBalance(invoice, BigInt(0)), {
+    remainingCents: BigInt(0), status: "bezahlt", overdue: false,
+  });
+});
+
+test("F-006 · Dezimalkomma und Dezimalpunkt ergeben denselben Centbetrag", async () => {
+  const item = await product("Rechnung Dezimalbeträge", 20);
+  const result = await submitWebsiteOrder(db, checkout([[item.id, 20]]));
+  assert.ok(result.order);
+  assert.ok((await createInvoice(db, result.order.id, form({}))).message);
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId: result.order.id } });
+  const now = () => new Date("2026-12-10T12:00:00Z");
+  const submit = (amount: string) => bookPayment(db, invoice.id, form({
+    requestId: randomUUID(), receivedOn: "2026-12-10", amount, method: "TRANSFER",
+  }), now);
+
+  assert.ok((await submit("100,50")).message);
+  assert.ok((await submit("100.50")).message);
+  const payments = await db.payment.findMany({ where: { invoiceId: invoice.id } });
+  assert.deepEqual(payments.map(({ amountCents }) => amountCents), [BigInt(10050), BigInt(10050)]);
+  assert.match((await submit("57,01")).errors?.amount ?? "", /offenen Rechnungsbetrag von 57,00\s€/);
+  assert.ok((await submit("57,00")).message);
 });

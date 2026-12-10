@@ -84,3 +84,6 @@ tbody tr:hover { background: #f4f4e9; }
 .delivery-positions .error { white-space: normal; max-width: 13rem; margin-left: auto; }
 .delivered-badge { background: #e8eee1; color: var(--green); }
 .stock-heading > .badge { align-self: flex-start; }
+
+.overdue-badge { background: #f7e1d9; color: #922e23; }
+.payments tr > :nth-child(2) { text-align: left; }
