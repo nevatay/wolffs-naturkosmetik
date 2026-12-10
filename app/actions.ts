@@ -9,6 +9,7 @@ async function save(operation: typeof createProduct, data: FormData): Promise<Fo
     const result = await operation(db, data);
     if (result.errors) return { ...result, values: Object.fromEntries(data) };
     revalidatePath("/");
+    revalidatePath("/stammkundinnen");
     return result;
   } catch (error) {
     console.error("Bestand konnte nicht gespeichert werden", error);

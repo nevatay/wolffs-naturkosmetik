@@ -48,7 +48,9 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ t
                 <th scope="row">{line.product.name}
                   {confirmed && line.confirmedAllergenInfo && <p className="muted whitespace-normal">{line.confirmedAllergenInfo}</p>}
                 </th>
-                <td>{currency.format(line.unitPriceCents / 100)}</td><td>{line.quantity}</td>
+                <td>{currency.format(line.unitPriceCents / 100)}
+                  {line.priceType === "LOYALTY" && <span className="muted block">10 % Treuerabatt</span>}
+                </td><td>{line.quantity}</td>
                 {confirmed && <><td>{reservations.get(line.id) ?? 0}</td>{hasDeliveries && <td>{line.deliveredQuantity}</td>}<td>{line.quantity - line.deliveredQuantity - (reservations.get(line.id) ?? 0)}</td></>}
               </tr>
             ))}</tbody>

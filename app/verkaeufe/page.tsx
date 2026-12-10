@@ -4,6 +4,8 @@ import { connection } from "next/server";
 import { db } from "@/lib/db";
 import { clearanceQuantity, getInventory, integer } from "@/lib/inventory";
 import { allergenVersion, checkoutRevision } from "@/lib/orders";
+import { loyaltyOverview } from "@/lib/loyalty";
+import { discountedPrice } from "@/lib/reseller";
 import { Header } from "../header";
 import { CustomerForm } from "../instagram/forms";
 import { SalesForm } from "./sales-form";
@@ -15,12 +17,16 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   await connection();
   const { charge } = await searchParams;
   const batchId = typeof charge === "string" ? integer(charge) : undefined;
-  const [customers, inventory] = await Promise.all([
+  const now = new Date();
+  const [customers, inventory, loyalty] = await Promise.all([
     db.customer.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, email: true, type: true } }),
-    getInventory(db),
+    getInventory(db, undefined, now),
+    batchId ? [] : loyaltyOverview(db, now),
   ]);
+  const active = new Set(loyalty.filter((entry) => entry.active).map(({ customer }) => customer.id));
   const products = inventory.map((product) => ({
     id: product.id, name: product.name, availableStock: product.availableStock,
+    previewStock: product.previewStock, loyaltyPrice: discountedPrice(product.priceCents, 1000),
     allergenInfo: product.allergenInfo, allergenStatus: product.allergenStatus,
     offer: checkoutRevision(product), allergenVersion: allergenVersion(product.allergenInfo),
   }));
@@ -33,7 +39,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       <h1>{charge === undefined ? "E-Mail-Bestellungen & Messeverkäufe" : "Restpostenverkauf"}</h1>
       <p><Link className="checkout-link" href="/#restposten">Zur Restpostenübersicht</Link></p>
       <div className="forms-grid">
-        {charge === undefined ? <SalesForm customers={customers} products={products} requestId={randomUUID()}
+        {charge === undefined ? <SalesForm customers={customers.map((customer) => ({ ...customer, loyalty: active.has(customer.id) }))} products={products} requestId={randomUUID()}
           emailToken={randomBytes(32).toString("base64url")} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />
           : product && batch ? <ClearanceForm key={batch.id} requestId={randomUUID()}
             customers={privateCustomers} batchId={batch.id} bestBefore={batch.bestBefore.toISOString().slice(0, 10)}

@@ -73,7 +73,8 @@ export async function applicableAgreement(
     : null;
 }
 
-export function positionPrice(priceCents: number, agreement: { discountBps: number } | null) {
+export function positionPrice(priceCents: number, agreement: { discountBps: number } | null, loyalty = false) {
+  if (loyalty) return { unitPriceCents: discountedPrice(priceCents, 1000), priceType: "LOYALTY" as const };
   return agreement
     ? { unitPriceCents: discountedPrice(priceCents, agreement.discountBps), priceType: "B2B" as const }
     : { unitPriceCents: priceCents, priceType: "B2C" as const };

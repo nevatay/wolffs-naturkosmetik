@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client";
+import { hasLoyalty } from "./loyalty";
 import { field, getInventory, integer, type FormState } from "./inventory";
 import { allergenRevision, readQuantities, remainingQuantity, validateAllergens } from "./orders";
 import { applicableAgreement, paymentDeadline, positionPrice } from "./reseller";
@@ -81,6 +82,7 @@ export async function createConfirmationOrder(
     const orderedAt = clock();
     const expiresAt = new Date(orderedAt.getTime() + 24 * hour);
     const agreement = await applicableAgreement(tx, customer, quantities, orderedAt);
+    const loyalty = customer.type === "PRIVATE" && await hasLoyalty(tx, customerId, orderedAt);
     await tx.order.create({
       data: {
         requestId, customerId, orderedAt, channel, status: "PENDING",
@@ -89,7 +91,7 @@ export async function createConfirmationOrder(
         resellerAgreementId: agreement?.id, resellerPaymentDays: agreement?.paymentDays,
         positions: { create: products.map(({ id, priceCents }) => {
           const quantity = quantities.get(id)!;
-          return { productId: id, quantity, openQuantity: quantity, ...positionPrice(priceCents, agreement) };
+          return { productId: id, quantity, openQuantity: quantity, ...positionPrice(priceCents, agreement, loyalty) };
         }) },
       },
     });
@@ -139,16 +141,17 @@ export async function confirmLinkedOrder(
       if (Object.keys(errors).length) throw new ConfirmationError(errors);
 
       const products = await getInventory(tx, order.positions.map(({ productId }) => productId), confirmedAt);
-      const stock = new Map(products.map(({ id, availableStock }) => [id, availableStock]));
+      const stock = new Map(products.map((product) => [product.id, product]));
       await tx.order.update({
         where: { id: order.id },
         data: {
           status: "CONFIRMED", confirmedAt,
           paymentDueAt: paymentDeadline(confirmedAt, order.instagramCustomerType, order.resellerPaymentDays),
-          positions: { update: order.positions.map(({ id, product, quantity }) => ({
+          positions: { update: order.positions.map(({ id, product, quantity, priceType }) => ({
             where: { id },
             data: {
-              openQuantity: remainingQuantity(quantity, stock.get(product.id)!),
+              openQuantity: remainingQuantity(quantity, stock.get(product.id)!.availableStock +
+                (priceType === "LOYALTY" ? stock.get(product.id)!.previewStock : 0)),
               confirmedAllergenInfo: product.allergenInfo || null,
             },
           })) },

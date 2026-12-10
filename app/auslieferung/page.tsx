@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PackageOpen } from "lucide-react";
 import { connection } from "next/server";
 import { db } from "@/lib/db";
-import { getInventory } from "@/lib/inventory";
+import { deliveryStock, getInventory } from "@/lib/inventory";
 import { deliveryStatus } from "@/lib/deliveries";
 import { Header } from "../header";
 import { DeliveryForm } from "./delivery-form";
@@ -71,7 +71,7 @@ export default async function DeliveriesPage() {
                 return {
                   id: line.id, name: line.product.name, ordered: line.quantity, delivered: line.deliveredQuantity,
                   reserved, shortage: remaining - reserved,
-                  deliverable: Math.min(remaining, reserved + (product?.availableStock ?? 0)),
+                  deliverable: Math.min(remaining, product ? deliveryStock(product, line.priceType === "LOYALTY", line.id).limit : 0),
                 };
               })} />
               {started && <section className="mt-5" aria-labelledby={`history-${order.id}`}>

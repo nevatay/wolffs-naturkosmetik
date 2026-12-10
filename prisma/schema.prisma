@@ -32,6 +32,8 @@ model Batch {
   bestBefore        DateTime
   producedQuantity  Int
   availableQuantity Int
+  previewStartsAt   DateTime?
+  publicStartsAt    DateTime?
   deliveryLines     DeliveryLine[]
 
   @@index([productId, bestBefore])
@@ -58,6 +60,7 @@ enum PriceType {
   B2C
   B2B
   CLEARANCE
+  LOYALTY
 }
 
 model Customer {
@@ -68,6 +71,7 @@ model Customer {
   contactHandle String?
   orders        Order[]
   agreements    ResellerAgreement[]
+  loyaltyExtensions LoyaltyExtension[]
 }
 
 model ResellerAgreement {
@@ -103,6 +107,7 @@ model Order {
   positions             OrderPosition[]
   deliveries            Delivery[]
   invoice               Invoice?
+  loyaltyExclusion      LoyaltyExclusion?
 
   @@index([customerId])
 }
@@ -173,8 +178,32 @@ model Payment {
   invoiceId    Int
   invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   receivedOn   DateTime
+  bookedAt     DateTime?
   amountCents  BigInt
   method       PaymentMethod
 
   @@index([invoiceId])
+}
+
+model LoyaltyExtension {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  recordedAt DateTime
+  through    DateTime
+  reason     String
+
+  @@index([customerId])
+}
+
+enum LoyaltyExclusionReason {
+  CANCELLED
+  RETURNED
+}
+
+model LoyaltyExclusion {
+  orderId    Int      @id
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  reason     LoyaltyExclusionReason
+  recordedAt DateTime
 }

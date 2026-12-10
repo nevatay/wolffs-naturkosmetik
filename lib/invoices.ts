@@ -90,12 +90,13 @@ export async function bookPayment(
         : { errors: { form: "Bitte lade die Rechnung neu." } };
     }
 
+    const bookedAt = clock();
     const receivedOn = calendarDate(field(data, "receivedOn"));
     const amountCents = parseAmount(field(data, "amount"));
     const method = field(data, "method");
     const validMethod = Object.hasOwn(paymentMethods, method);
     const errors: Record<string, string> = {};
-    if (!receivedOn || receivedOn > berlinCalendarDate(clock())) {
+    if (!receivedOn || receivedOn > berlinCalendarDate(bookedAt)) {
       errors.receivedOn = "Bitte gib ein gültiges Eingangsdatum bis heute ein.";
     }
     if (amountCents === null || amountCents <= BigInt(0) || amountCents > maxCents) {
@@ -112,7 +113,7 @@ export async function bookPayment(
     }
 
     await tx.payment.create({
-      data: { invoiceId, requestId, receivedOn: receivedOn!, amountCents: amountCents!, method: method as keyof typeof paymentMethods },
+      data: { invoiceId, requestId, receivedOn: receivedOn!, bookedAt, amountCents: amountCents!, method: method as keyof typeof paymentMethods },
     });
     return { message: "Zahlung gebucht." };
   });

@@ -23,7 +23,7 @@ export async function saveSale(_state: SalesState, data: FormData): Promise<Sale
       revalidatePath("/verkaeufe");
       return { ...result, values };
     }
-    for (const path of ["/", "/bestellen", "/instagram", "/auslieferung", "/rechnungen", "/verkaeufe"]) revalidatePath(path);
+    for (const path of ["/", "/bestellen", "/instagram", "/auslieferung", "/rechnungen", "/verkaeufe", "/stammkundinnen"]) revalidatePath(path);
     return result;
   } catch {
     return { errors: { form: "Die Erfassung konnte nicht gespeichert werden. Bitte versuche es erneut." }, values };

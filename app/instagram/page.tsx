@@ -3,7 +3,8 @@ import { connection } from "next/server";
 import { getCustomerOrderHistory } from "@/lib/customer-orders";
 import { searchCustomers } from "@/lib/customer-search";
 import { db } from "@/lib/db";
-import { berlinCalendarDate, integer } from "@/lib/inventory";
+import { berlinCalendarDate, getInventory, integer } from "@/lib/inventory";
+import { hasLoyalty } from "@/lib/loyalty";
 import { Header } from "../header";
 import { AgreementForm, CustomerForm, InstagramForm } from "./forms";
 import { OrderHistory } from "./order-history";
@@ -20,15 +21,16 @@ export default async function InstagramPage({ searchParams }: {
   const customerId = typeof params.customer === "string" ? integer(params.customer) : undefined;
   const requestedPage = typeof params.page === "string" ? integer(params.page) ?? 1 : 1;
   const now = new Date();
-  const [customers, customer, products, orders] = await Promise.all([
+  const [customers, customer, inventory, orders, loyalty] = await Promise.all([
     db.customer.findMany({
       select: { id: true, name: true, email: true, type: true, contactHandle: true },
     }),
     customerId ? db.customer.findUnique({
       where: { id: customerId }, include: { agreements: { orderBy: { validFrom: "desc" } } },
     }) : null,
-    db.product.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
+    getInventory(db, undefined, now),
     customerId ? getCustomerOrderHistory(db, customerId, now) : [],
+    customerId ? hasLoyalty(db, customerId, now) : false,
   ]);
   const day = berlinCalendarDate(now);
   const latestAgreement = customer?.agreements.find((agreement) => agreement.validFrom <= day);
@@ -94,7 +96,7 @@ export default async function InstagramPage({ searchParams }: {
         )}
         <div className="forms-grid">
           <CustomerForm key={`customer-${formKey}`} customer={customer ?? undefined} />
-          <InstagramForm key={`instagram-${formKey}`} customer={customer ?? undefined} products={products} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />
+          <InstagramForm key={`instagram-${formKey}`} customer={customer ?? undefined} products={inventory.map(({ id, name, previewStock }) => ({ id, name, previewStock }))} loyalty={loyalty} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />
         </div>
         {customer?.type === "RESELLER" && (
           <div id="konditionen" tabIndex={-1} className="forms-grid mt-5 scroll-mt-4">

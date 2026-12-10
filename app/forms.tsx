@@ -113,6 +113,10 @@ export function BatchForm({ products }: { products: { id: number; name: string }
             {(props) => <input {...props} type="date" defaultValue={value(state, "bestBefore")} />}
           </Field>
         </div>
+        <Field name="previewStartsAt" label="Beginn des Vorabzugangs (Berliner Ortszeit)" required={false} error={state.errors?.previewStartsAt}>
+          {(props) => <input {...props} type="datetime-local" defaultValue={value(state, "previewStartsAt")} />}
+        </Field>
+        <p className="muted">Leer lassen für sofortigen Verkauf an alle. Mit Vorabzugang erfolgt die allgemeine Freigabe 24 Stunden später.</p>
         <button>{pending ? "Wird eingebucht …" : "Charge einbuchen"}</button>
       </fieldset>
       <Feedback state={state} />

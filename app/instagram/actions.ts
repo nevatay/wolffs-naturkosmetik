@@ -24,6 +24,7 @@ export async function saveCustomerAction(_state: FormState, data: FormData): Pro
     if (!result.errors) {
       revalidatePath("/instagram");
       revalidatePath("/verkaeufe");
+      revalidatePath("/stammkundinnen");
     }
     return { ...result, values };
   } catch {

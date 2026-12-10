@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { connection } from "next/server";
 import { PackageOpen } from "lucide-react";
 import { db } from "@/lib/db";
@@ -9,6 +10,10 @@ import { BatchForm, ProductForm } from "./forms";
 const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 const quantity = new Intl.NumberFormat("de-DE");
 const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "UTC" });
+
+const timestamp = new Intl.DateTimeFormat("de-DE", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin",
+});
 
 export default async function Home() {
   await connection();
@@ -29,6 +34,7 @@ export default async function Home() {
         </div>
         <section className="panel" id="restposten" aria-labelledby="clearance-heading">
           <h2 id="clearance-heading">Mögliche Restposten</h2>
+          <Link className="checkout-link" href="/stammkundinnen">Stammkundinnen zuerst informieren</Link>
           {clearance.length === 0 ? <p className="muted">Aktuell gibt es keine Chargen mit Restbestand und weniger als 30 Tagen Restlaufzeit.</p> : (
             <div className="table-scroll">
               <table>
@@ -67,6 +73,7 @@ export default async function Home() {
                 <div className="stock-count">
                   <strong>{quantity.format(product.availableStock)} Stück verfügbar</strong>
                   <p className="muted">Mindestbestand {quantity.format(product.minimumStock)} Stück</p>
+                  {product.previewStock > 0 && <p className="muted">{quantity.format(product.previewStock)} Stück im Vorabzugang frei</p>}
                   {product.reservedStock > 0 && <p className="muted">{quantity.format(product.reservedStock)} Stück reserviert</p>}
                   {product.openDemand > 0 && <p><span className="badge">Offener Bedarf: {quantity.format(product.openDemand)} Stück</span></p>}
                   {product.availableStock < product.minimumStock && <span className="badge">Unter Mindestbestand</span>}
@@ -90,7 +97,8 @@ export default async function Home() {
                           <th scope="row">#{batch.id}</th>
                           <td>{date.format(batch.manufacturedOn)}</td>
                           <td>{date.format(batch.bestBefore)}</td>
-                          <td>{batch.expired ? <span className="badge">MHD überschritten</span> : "–"}</td>
+                          <td>{batch.expired ? <span className="badge">MHD überschritten</span>
+                            : !batch.released && batch.publicStartsAt ? <span className="badge">Für alle ab {timestamp.format(batch.publicStartsAt)}</span> : "–"}</td>
                           <td>{quantity.format(batch.producedQuantity)}</td>
                           <td>{quantity.format(batch.availableQuantity)}</td>
                         </tr>

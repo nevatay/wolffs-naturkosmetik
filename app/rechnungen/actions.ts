@@ -15,6 +15,7 @@ export async function createInvoiceAction(orderId: number, state: InvoiceState, 
     return { ...result, submission: (state.submission ?? 0) + 1, values: { dueOn: data.get("dueOn") ?? "" } };
   }
   revalidatePath("/rechnungen");
+  revalidatePath("/stammkundinnen");
   return result;
 }
 
@@ -28,5 +29,6 @@ export async function bookPaymentAction(invoiceId: number, state: PaymentState, 
     };
   }
   revalidatePath("/rechnungen");
+  revalidatePath("/stammkundinnen");
   return { ...result, submission, nextRequestId: randomUUID() };
 }

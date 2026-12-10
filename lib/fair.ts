@@ -1,6 +1,7 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { recordDelivery } from "./deliveries";
-import { clearanceQuantity, field, getInventory, integer, type FormState } from "./inventory";
+import { clearanceQuantity, deliveryStock, field, getInventory, integer, type FormState } from "./inventory";
+import { hasLoyalty } from "./loyalty";
 import { checkoutRevision, readQuantities, remainingQuantity, validateAllergens } from "./orders";
 import { applicableAgreement, discountBasisPoints, discountedPrice, paymentDeadline, positionPrice } from "./reseller";
 
@@ -72,6 +73,11 @@ export async function bookFairSale(
       if (clearance && customer.type !== "PRIVATE") {
         return { errors: { customerId: "Restposten sind in diesem Ablauf Privatkundinnen vorbehalten." } };
       }
+      const loyalty = !clearance && customer.type === "PRIVATE" && await hasLoyalty(tx, customerId, now);
+      const loyaltyOffer = field(data, "loyaltyOffer");
+      if (!clearance && loyaltyOffer && loyaltyOffer !== (loyalty ? "yes" : "no")) {
+        return { errors: { form: "Der Stammkundinnenstatus hat sich geändert. Prüfe den Preis und buche erneut." } };
+      }
       const inventory = await getInventory(tx, [...quantities.keys()], now);
       if (inventory.length !== quantities.size) return { errors: { products: "Ein ausgewähltes Produkt wurde nicht gefunden." } };
       for (const product of inventory) {
@@ -95,8 +101,11 @@ export async function bookFairSale(
               errors.discount = "Der Sonderpreis muss mindestens einen Cent betragen und unter dem regulären Preis liegen.";
             }
           }
-        } else if ((handedOver.get(product.id) ?? 0) > product.availableStock) {
-          errors[`handed-over-${product.id}`] = `Derzeit sind ${product.availableStock} Stück frei verfügbar.`;
+        } else {
+          const limit = deliveryStock(product, loyalty).limit;
+          if ((handedOver.get(product.id) ?? 0) > limit) {
+            errors[`handed-over-${product.id}`] = `Derzeit sind ${limit} Stück frei verfügbar.`;
+          }
         }
       }
       if (Object.keys(errors).length) return { errors };
@@ -111,11 +120,11 @@ export async function bookFairSale(
           positions: { create: inventory.map((product) => {
             const quantity = quantities.get(product.id)!;
             return {
-              productId: product.id, quantity, openQuantity: remainingQuantity(quantity, product.availableStock),
+              productId: product.id, quantity, openQuantity: remainingQuantity(quantity, product.availableStock + (loyalty ? product.previewStock : 0)),
               confirmedAllergenInfo: product.allergenInfo || null,
               ...(clearance
                 ? { unitPriceCents: discountedPrice(product.priceCents, discount!), priceType: "CLEARANCE" as const }
-                : positionPrice(product.priceCents, agreement)),
+                : positionPrice(product.priceCents, agreement, loyalty)),
             };
           }) },
         },
@@ -124,10 +133,11 @@ export async function bookFairSale(
       await recordDelivery(tx, order.id, requestId, order.positions.flatMap((position) => {
         const quantity = handedOver.get(position.productId);
         return quantity ? [{
-          position, quantity, batches: products.get(position.productId)!.batches.filter((batch) =>
-            clearance ? batch.id === batchId : !batch.expired),
+          position, quantity, batches: clearance
+            ? products.get(position.productId)!.batches.filter((batch) => batch.id === batchId)
+            : deliveryStock(products.get(position.productId)!, loyalty).batches,
         }] : [];
-      }));
+      }), now);
       order = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include });
     }
 

@@ -15,5 +15,6 @@ export async function deliverAction(orderId: number, _: DeliveryState, data: For
     return { ...result, values };
   }
   revalidatePath("/auslieferung");
+  revalidatePath("/stammkundinnen");
   return { ...result, nextRequestId: randomUUID() };
 }

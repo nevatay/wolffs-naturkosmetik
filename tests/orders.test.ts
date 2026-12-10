@@ -14,6 +14,7 @@ import { bookBatch, getInventory, updateProduct } from "../lib/inventory";
 import { confirmLinkedOrder as submitInstagramConfirmation, createConfirmationOrder, createInstagramOrder, findConfirmationOrder as findInstagramOrder, saveCustomer } from "../lib/instagram";
 import { allergenRevision, allergenVersion, checkoutRevision, submitWebsiteOrder } from "../lib/orders";
 import { bookPayment, createInvoice, invoiceBalance } from "../lib/invoices";
+import { excludeLoyaltyOrder, extendLoyalty, hasLoyalty, loyaltyOverview } from "../lib/loyalty";
 import { saveAgreement } from "../lib/reseller";
 
 const directory = mkdtempSync(join(tmpdir(), "wolffs-orders-"));
@@ -1158,4 +1159,187 @@ test("F-008 · BR-01, BR-03, BR-04: MHD und Allergene bestätigen, Sonderpreis u
   const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId: result.orderId } });
   assert.equal(invoice.totalCents, BigInt(2276));
   assert.equal(invoice.dueAt.toISOString(), "2026-12-12T12:00:00.000Z");
+});
+
+const loyaltyDay = 86_400_000;
+const loyaltyNow = new Date("2026-06-15T10:00:00Z");
+const loyaltyAt = (days: number, milliseconds = 0) => new Date(loyaltyNow.getTime() + days * loyaltyDay + milliseconds);
+
+async function loyaltyCustomer(type: "PRIVATE" | "RESELLER" = "PRIVATE") {
+  return db.customer.create({ data: { name: "Treue-Testkundin", email: `${randomUUID()}@example.test`, type } });
+}
+
+async function loyaltyOrder(customerId: number, productId: number, confirmedAt: Date, options: {
+  incomplete?: boolean; partialPayment?: boolean; pending?: boolean; channel?: "WEBSITE" | "EMAIL" | "FAIR";
+} = {}) {
+  const { incomplete, partialPayment, pending, channel = "WEBSITE" } = options;
+  return db.order.create({ data: {
+    requestId: randomUUID(), customerId, orderedAt: confirmedAt, channel,
+    status: pending ? "PENDING" : "CONFIRMED", confirmedAt: pending ? null : confirmedAt,
+    positions: { create: {
+      productId, quantity: 2, deliveredQuantity: incomplete ? 1 : 2, openQuantity: incomplete ? 1 : 0,
+      priceType: "B2C", unitPriceCents: 500,
+    } },
+    ...(pending ? {} : { invoice: { create: {
+      issuedAt: confirmedAt, dueAt: confirmedAt, dueByDay: false, totalCents: BigInt(1000),
+      payments: { create: {
+        amountCents: BigInt(partialPayment ? 400 : 1000), receivedOn: confirmedAt, method: "TRANSFER", requestId: randomUUID(),
+      } },
+    } } }),
+  } });
+}
+
+async function loyaltyEntry(customerId: number, at: Date) {
+  const entry = (await loyaltyOverview(db, at)).find(({ customer }) => customer.id === customerId);
+  assert.ok(entry);
+  return entry;
+}
+
+test("F-009 · BR-05: vier und fünf Bestellungen, Vollzahlung und Volllieferung über alle Kanäle", async () => {
+  const customer = await loyaltyCustomer();
+  const item = await product("Treuezählung", 10);
+  for (const days of [-366, -4, -3, -2, -1]) await loyaltyOrder(customer.id, item.id, loyaltyAt(days));
+  await loyaltyOrder(customer.id, item.id, loyaltyAt(-1), { incomplete: true });
+  await loyaltyOrder(customer.id, item.id, loyaltyAt(-1), { pending: true });
+  assert.equal((await loyaltyEntry(customer.id, loyaltyNow)).count, 4);
+  await loyaltyOrder(customer.id, item.id, loyaltyAt(-1), { channel: "EMAIL" });
+  assert.equal((await loyaltyEntry(customer.id, loyaltyNow)).count, 5);
+  const sixth = await loyaltyOrder(customer.id, item.id, loyaltyAt(-1), { partialPayment: true, channel: "FAIR" });
+  assert.equal(await hasLoyalty(db, customer.id, loyaltyNow), false);
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId: sixth.id } });
+  assert.equal((await bookPayment(db, invoice.id, form({
+    requestId: randomUUID(), amount: "6,00", receivedOn: "2026-06-15", method: "TRANSFER",
+  }), () => loyaltyNow)).errors, undefined);
+  assert.equal(await hasLoyalty(db, customer.id, loyaltyAt(0, -1)), false);
+  assert.equal(await hasLoyalty(db, customer.id, loyaltyNow), true);
+
+  const reseller = await loyaltyCustomer("RESELLER");
+  for (let index = 0; index < 6; index++) await loyaltyOrder(reseller.id, item.id, loyaltyAt(-1));
+  assert.equal(await hasLoyalty(db, reseller.id, loyaltyNow), false);
+});
+
+test("F-009 · BR-05: 365-Tage-Grenze, tatsächlicher Beginn der Nachfrist und Berliner Ende einer Verlängerung", async () => {
+  const customer = await loyaltyCustomer();
+  const item = await product("Treuefrist", 0);
+  await loyaltyOrder(customer.id, item.id, loyaltyAt(-365));
+  for (let index = 0; index < 5; index++) await loyaltyOrder(customer.id, item.id, loyaltyAt(-10 + index));
+  assert.equal((await loyaltyEntry(customer.id, loyaltyAt(0, -1))).count, 6);
+  const grace = await loyaltyEntry(customer.id, loyaltyAt(1));
+  assert.equal(grace.count, 5);
+  assert.equal(grace.graceEnd?.getTime(), loyaltyAt(30).getTime());
+  assert.equal((await loyaltyEntry(customer.id, loyaltyAt(30, -1))).active, true);
+  assert.equal((await loyaltyEntry(customer.id, loyaltyAt(30))).active, false);
+  assert.ok((await extendLoyalty(db, form({
+    customerId: String(customer.id), through: "2026-08-03",
+  }), loyaltyAt(1))).errors?.reason);
+  assert.ok((await extendLoyalty(db, form({
+    customerId: String(customer.id), through: "2026-06-20", reason: "Testausnahme",
+  }), loyaltyAt(1))).errors?.through);
+  assert.ok((await extendLoyalty(db, form({
+    customerId: String(customer.id), through: "2026-08-03", reason: "Testausnahme",
+  }), loyaltyAt(1))).message);
+  assert.equal(await hasLoyalty(db, customer.id, new Date("2026-08-03T21:59:59.999Z")), true);
+  assert.equal(await hasLoyalty(db, customer.id, new Date("2026-08-03T22:00:00Z")), false);
+});
+
+test("F-009 · BR-05: Storno und Rücksendung zählen ab Erfassung nicht mehr, erneute Qualifikation startet die Nachfrist neu", async () => {
+  const customer = await loyaltyCustomer();
+  const item = await product("Treueausschlüsse", 0);
+  const orders = await Promise.all(Array.from({ length: 6 }, () => loyaltyOrder(customer.id, item.id, loyaltyAt(-20))));
+  const cancel = form({ orderId: String(orders[0].id), reason: "CANCELLED" });
+  assert.ok((await excludeLoyaltyOrder(db, cancel, loyaltyAt(-4))).message);
+  assert.ok((await excludeLoyaltyOrder(db, cancel, loyaltyAt(-3))).message);
+  assert.equal((await loyaltyEntry(customer.id, loyaltyAt(-3))).graceEnd?.getTime(), loyaltyAt(26).getTime());
+  await loyaltyOrder(customer.id, item.id, loyaltyAt(-2));
+  assert.equal((await loyaltyEntry(customer.id, loyaltyAt(-2))).graceEnd, null);
+  const returned = form({ orderId: String(orders[1].id), reason: "RETURNED" });
+  assert.ok((await excludeLoyaltyOrder(db, returned, loyaltyNow)).message);
+  const result = await loyaltyEntry(customer.id, loyaltyNow);
+  assert.equal(result.count, 5);
+  assert.equal(result.graceEnd?.getTime(), loyaltyAt(30).getTime());
+  assert.equal(await db.loyaltyExclusion.count({ where: { order: { customerId: customer.id } } }), 2);
+});
+
+test("F-009 · Treuerabatt, Vorabzugang und Bestand über Website, E-Mail, Instagram und Messe", async () => {
+  const customer = await loyaltyCustomer();
+  const ordinary = await loyaltyCustomer();
+  const historical = await product("Treuehistorie", 0);
+  for (let index = 0; index < 6; index++) await loyaltyOrder(customer.id, historical.id, loyaltyAt(-5));
+
+  const item = await product("Treuechargen", 3);
+  assert.ok((await bookBatch(db, form({
+    productId: String(item.id), producedQuantity: "4", manufacturedOn: "2026-06-01",
+    bestBefore: "2026-07-01", previewStartsAt: "2026-06-15T12:00",
+  }), loyaltyAt(0, -60_000))).message);
+  const getStock = async (now: Date) => (await getInventory(db, [item.id], now))[0];
+  const previewBatch = (await getStock(loyaltyNow)).batches.find((batch) => batch.preview)!;
+  assert.equal((await getStock(loyaltyAt(0, -1))).previewStock, 0);
+  assert.equal((await getStock(loyaltyNow)).previewStock, 4);
+  assert.equal(previewBatch.clearanceCandidate, false);
+
+  const website = await submitWebsiteOrder(db, checkout([[item.id, 4]], { email: customer.email }), () => loyaltyNow);
+  assert.equal(website.order?.positions[0].unitPriceCents, 1290);
+  assert.equal(website.order?.positions[0].openQuantity, 1);
+  const websiteLine = await db.orderPosition.findFirstOrThrow({ where: { orderId: website.order!.id } });
+  const deliverLine = (id: number, quantity: number) => form({ requestId: randomUUID(), [`quantity-${id}`]: String(quantity) });
+  assert.ok((await bookDelivery(db, website.order!.id, deliverLine(websiteLine.id, 4), () => loyaltyNow)).errors);
+
+  const pending = await createConfirmationOrder(db, form({
+    customerId: String(customer.id), emailToken: randomBytes(32).toString("base64url"), [`quantity-${item.id}`]: "2",
+  }), "EMAIL", () => loyaltyNow);
+  assert.ok(pending.token);
+  const order = await findInstagramOrder(db, pending.token);
+  assert.equal(order?.positions[0].priceType, "LOYALTY");
+  assert.equal(order?.positions[0].unitPriceCents, 1161);
+  assert.equal((await getStock(loyaltyNow)).previewStock, 4);
+  assert.ok((await confirmInstagramOrder(db, pending.token, new FormData(), () => loyaltyNow)).message);
+
+  const instagram = await createInstagramOrder(db, form({
+    customerId: String(customer.id), [`quantity-${item.id}`]: "1",
+  }), () => loyaltyNow);
+  assert.equal((await findInstagramOrder(db, instagram.token!))?.positions[0].priceType, "LOYALTY");
+  const regular = await createInstagramOrder(db, form({
+    customerId: String(ordinary.id), [`quantity-${item.id}`]: "1",
+  }), () => loyaltyNow);
+  assert.equal((await findInstagramOrder(db, regular.token!))?.positions[0].priceType, "B2C");
+
+  const fair = await bookFairSale(db, form({
+    requestId: randomUUID(), customerId: String(customer.id), loyaltyOffer: "yes",
+    [`quantity-${item.id}`]: "1", [`handed-over-${item.id}`]: "1", [`offer-${item.id}`]: checkoutRevision(item),
+  }), () => loyaltyNow);
+  assert.equal(fair.lines?.[0].unitPriceCents, 1161);
+  assert.equal((await getStock(loyaltyNow)).reservations.get(websiteLine.id), 3);
+  assert.ok((await bookDelivery(db, order!.id, deliverLine(order!.positions[0].id, 2), () => loyaltyNow)).message);
+  assert.equal(await db.deliveryLine.count({ where: { batchId: previewBatch.id } }), 2);
+  assert.ok((await createInvoice(db, order!.id, new FormData(), () => loyaltyNow)).message);
+  assert.equal((await db.invoice.findUnique({ where: { orderId: order!.id } }))?.totalCents, BigInt(2322));
+
+  const clearanceForm = form({
+    requestId: randomUUID(), customerId: String(customer.id), batchId: String(previewBatch.id),
+    discount: "20", confirmMhd: "2026-07-01", [`quantity-${item.id}`]: "1",
+    [`offer-${item.id}`]: checkoutRevision(item),
+  });
+  assert.ok((await bookFairSale(db, clearanceForm, () => loyaltyAt(1, -1), true)).errors?.form);
+  assert.equal((await getStock(loyaltyAt(1, -1))).availableStock, 0);
+  assert.equal((await getStock(loyaltyAt(1))).availableStock, 1);
+  const clearance = await bookFairSale(db, clearanceForm, () => loyaltyAt(1), true);
+  assert.equal(clearance.lines?.[0].unitPriceCents, 1032);
+  const clearanceLine = await db.orderPosition.findFirstOrThrow({ where: { orderId: clearance.orderId! } });
+  assert.equal(clearanceLine.priceType, "CLEARANCE");
+});
+
+test("F-009 · Vorabzugang prüft Berliner Zeitumstellung, Beginn und MHD", async () => {
+  const item = await product("Vorabzugangszeiten", 0);
+  const batch = (previewStartsAt: string, bestBefore = "2026-11-30") => form({
+    productId: String(item.id), producedQuantity: "2", manufacturedOn: "2026-03-20", bestBefore, previewStartsAt,
+  });
+  const clock = new Date("2026-03-25T10:00Z");
+  assert.ok((await bookBatch(db, batch("2026-03-29T02:30"), clock)).errors?.previewStartsAt);
+  assert.ok((await bookBatch(db, batch("2026-10-25T02:30"), clock)).errors?.previewStartsAt);
+  assert.ok((await bookBatch(db, batch("2026-03-25T09:30"), clock)).errors?.previewStartsAt);
+  assert.ok((await bookBatch(db, batch("2026-03-28T12:00", "2026-03-28"), clock)).errors?.previewStartsAt);
+  assert.ok((await bookBatch(db, batch("2026-03-28T12:00"), clock)).message);
+  const saved = await db.batch.findFirstOrThrow({ where: { productId: item.id } });
+  assert.equal(saved.previewStartsAt?.toISOString(), "2026-03-28T11:00:00.000Z");
+  assert.equal(saved.publicStartsAt?.toISOString(), "2026-03-29T11:00:00.000Z");
 });

@@ -7,12 +7,12 @@ const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeStyle: "s
 const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 
 type Product = {
-  id: number; name: string; availableStock: number; allergenInfo: string;
+  id: number; name: string; availableStock: number; previewStock: number; loyaltyPrice: number; allergenInfo: string;
   allergenStatus: string; offer: string; allergenVersion: string;
 };
 
 export function SalesForm({ customers, products, requestId, emailToken, publicOrigin }: {
-  customers: { id: number; name: string; email: string; type: string }[];
+  customers: { id: number; name: string; email: string; type: string; loyalty: boolean }[];
   products: Product[];
   requestId: string;
   emailToken: string;
@@ -20,6 +20,8 @@ export function SalesForm({ customers, products, requestId, emailToken, publicOr
 }) {
   const [state, action, pending] = useActionState(saveSale, {});
   const [channel, setChannel] = useState("EMAIL");
+  const [selectedId, setSelectedId] = useState("");
+  const loyalty = customers.some((customer) => String(customer.id) === selectedId && customer.loyalty);
   const [copyStatus, setCopyStatus] = useState("");
   // Keep the original keys through server refreshes and repeated submissions.
   const [keys] = useState({ requestId, emailToken });
@@ -78,15 +80,16 @@ export function SalesForm({ customers, products, requestId, emailToken, publicOr
       </div>
       <div className="field">
         <label htmlFor="sales-customer">Kundeneintrag *</label>
-        <select id="sales-customer" name="customerId" required defaultValue={value("customerId")}>
+        <select id="sales-customer" name="customerId" required value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
           <option value="">Bitte auswählen</option>
           {customers.map((customer) => <option key={customer.id} value={customer.id}>
-            {customer.name} · {customer.email}{customer.type === "RESELLER" ? " · Wiederverkäufer" : ""}
+            {customer.name} · {customer.email}{customer.type === "RESELLER" ? " · Wiederverkäufer" : customer.loyalty ? " · Stammkundin" : ""}
           </option>)}
         </select>
         {error("customerId")}
       </div>
     </div>
+    {fair && <input type="hidden" name="loyaltyOffer" value={loyalty ? "yes" : "no"} />}
     <p className="muted">{fair
       ? "Trage unter „Bestellt“ die übergebene Stückzahl und alle verbindlich nachbestellten Stücke ein. Buche die Übergabe direkt am Stand."
       : "Die Kundin erhält einen Link, den du per E-Mail verschickst."}</p>
@@ -100,7 +103,13 @@ export function SalesForm({ customers, products, requestId, emailToken, publicOr
       const allergen = `allergen-${product.id}`;
       return <fieldset key={product.id} className="checkout-product">
         <legend>{product.name}</legend>
-        {fair && <p className="muted tabular-nums">{product.availableStock} Stück frei verfügbar</p>}
+        {loyalty && <p className="muted tabular-nums">
+          {currency.format(product.loyaltyPrice / 100)} pro Stück mit 10 % Treuerabatt
+        </p>}
+        {(fair || loyalty) && <p className="muted tabular-nums">
+          {product.availableStock + (loyalty ? product.previewStock : 0)} Stück frei verfügbar
+          {loyalty && product.previewStock > 0 && ` · davon ${product.previewStock} im Vorabzugang`}
+        </p>}
         <div className="fields-row">
           <div className="field">
             <label htmlFor={quantity}>Bestellt</label>

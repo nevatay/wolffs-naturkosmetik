@@ -75,9 +75,10 @@ export function CustomerForm({ customer }: { customer?: Customer }) {
   );
 }
 
-export function InstagramForm({ customer, products, publicOrigin }: {
+export function InstagramForm({ customer, products, loyalty, publicOrigin }: {
   customer?: Customer;
-  products: Product[];
+  products: (Product & { previewStock: number })[];
+  loyalty: boolean;
   publicOrigin?: string;
 }) {
   const [state, action, pending] = useActionState(createInstagramAction, {});
@@ -116,13 +117,16 @@ export function InstagramForm({ customer, products, publicOrigin }: {
       {!products.length && <p className="muted">Lege zuerst ein Produkt unter „Produktion &amp; Bestand“ an.</p>}
       <fieldset disabled={pending || !customer || !products.length}>
         <input type="hidden" name="customerId" value={customer?.id ?? ""} />
-        {customer && <p>{customer.name}</p>}
+        {customer && <p>{customer.name}{loyalty && <span className="badge ml-2">Stammkundin · 10 % Treuerabatt</span>}</p>}
         {state.errors?.customerId && <p className="error" role="alert">{state.errors.customerId}</p>}
         {state.errors?.products && <p className="error" role="alert">{state.errors.products}</p>}
-        {products.map(({ id, name }) => (
-          <Field key={id} name={`quantity-${id}`} label={`${name} (Stück)`} required={false} error={state.errors?.[`quantity-${id}`]}>
+        {products.map(({ id, name, previewStock }) => (
+          <div key={id}>
+          <Field name={`quantity-${id}`} label={`${name} (Stück)`} required={false} error={state.errors?.[`quantity-${id}`]}>
             {(props) => <input {...props} type="number" min="0" max={2_147_483_647} step="1" defaultValue={value(state, `quantity-${id}`)} />}
           </Field>
+          {loyalty && previewStock > 0 && <p className="muted">{previewStock} Stück im Vorabzugang frei</p>}
+          </div>
         ))}
         <button>{pending ? "Link wird erstellt …" : "Bestätigungslink erstellen"}</button>
       </fieldset>

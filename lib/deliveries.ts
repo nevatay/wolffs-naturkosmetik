@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
-import { field, getInventory, reservedQuantity, type FormState } from "./inventory";
+import { deliveryStock, field, getInventory, reservedQuantity, type FormState } from "./inventory";
 import { readQuantities } from "./orders";
 
 export function deliveryStatus(positions: readonly { quantity: number; deliveredQuantity: number }[]) {
@@ -52,23 +52,24 @@ export async function bookDelivery(
         throw new DeliveryValidation({ form: "Eine Position gehört nicht zu dieser Bestellung." });
       }
 
-      const inventory = await getInventory(tx, positions.map(({ productId }) => productId), clock());
+      const now = clock();
+      const inventory = await getInventory(tx, positions.map(({ productId }) => productId), now);
       const products = new Map(inventory.map((product) => [product.id, product]));
       const plans = positions.map((position) => {
         const quantity = quantities.get(position.id)!;
         const product = products.get(position.productId)!;
-        const reserved = product.reservations.get(position.id) ?? 0;
-        const limit = Math.min(position.quantity - position.deliveredQuantity, reserved + product.availableStock);
+        const stock = deliveryStock(product, position.priceType === "LOYALTY", position.id);
+        const limit = Math.min(position.quantity - position.deliveredQuantity, stock.limit);
         if (quantity > limit) {
           errors[`quantity-${position.id}`] = limit > 0
             ? `Derzeit sind höchstens ${limit} Stück lieferbar.`
             : "Für diese Position sind derzeit keine Stück lieferbar.";
         }
-        return { position, quantity, batches: product.batches.filter((batch) => !batch.expired) };
+        return { position, quantity, batches: stock.batches };
       });
       if (Object.keys(errors).length) throw new DeliveryValidation(errors);
 
-      await recordDelivery(tx, orderId, requestId, plans);
+      await recordDelivery(tx, orderId, requestId, plans, now);
       return { message: "Lieferung gebucht." };
     });
   } catch (error) {
@@ -85,8 +86,9 @@ export async function recordDelivery(
     quantity: number;
     batches: readonly { id: number; availableQuantity: number }[];
   }[],
+  deliveredAt: Date,
 ) {
-  const delivery = await tx.delivery.create({ data: { requestId, orderId } });
+  const delivery = await tx.delivery.create({ data: { requestId, orderId, deliveredAt } });
   for (const { position, quantity, batches } of plans) {
     let remaining = quantity;
     for (const batch of batches) {

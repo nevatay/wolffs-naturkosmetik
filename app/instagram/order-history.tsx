@@ -53,7 +53,7 @@ export function OrderHistory({ customerName, orders }: {
                       <th scope="row">{line.product.name}</th>
                       <td className="text-right">{line.quantity}</td>
                       <td className="text-right">{currency.format(line.unitPriceCents / 100)}</td>
-                      <td>{line.priceType === "CLEARANCE" ? "Restposten" : line.priceType}</td>
+                      <td>{line.priceType === "CLEARANCE" ? "Restposten" : line.priceType === "LOYALTY" ? "Treuerabatt" : line.priceType}</td>
                       <td className="text-right">{confirmed ? line.deliveredQuantity : "–"}</td>
                       <td>{confirmed ? line.remaining : "–"}</td>
                       <td>{line.openDemand ?? "–"}</td>
