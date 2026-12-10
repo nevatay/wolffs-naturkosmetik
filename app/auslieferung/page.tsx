@@ -3,6 +3,7 @@ import { PackageOpen } from "lucide-react";
 import { connection } from "next/server";
 import { db } from "@/lib/db";
 import { getInventory } from "@/lib/inventory";
+import { deliveryStatus } from "@/lib/deliveries";
 import { Header } from "../header";
 import { DeliveryForm } from "./delivery-form";
 
@@ -49,7 +50,7 @@ export default async function DeliveriesPage() {
           </section>
         )}
         {orders.map((order) => {
-          const complete = order.positions.every((line) => line.quantity === line.deliveredQuantity);
+          const status = deliveryStatus(order.positions);
           const started = order.deliveries.length > 0;
           return (
             <article key={order.id} className="panel stock" aria-labelledby={`order-${order.id}`}>
@@ -58,8 +59,8 @@ export default async function DeliveriesPage() {
                   <h2 id={`order-${order.id}`}>Bestellung #{order.id} · {order.customer.name}</h2>
                   <p className="muted">{order.channel === "WEBSITE" ? "Website" : "Instagram"} · {timestamp.format(order.orderedAt)}</p>
                 </div>
-                <span className={complete ? "badge delivered-badge" : "badge"}>
-                  {complete ? "Vollständig geliefert" : started ? "Teilweise geliefert" : "Lieferung offen"}
+                <span className={status === "Vollständig geliefert" ? "badge delivered-badge" : "badge"}>
+                  {status}
                 </span>
               </div>
               <DeliveryForm orderId={order.id} requestId={randomUUID()} lines={order.positions.map((line) => {

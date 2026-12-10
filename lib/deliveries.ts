@@ -2,6 +2,12 @@ import type { PrismaClient } from "../generated/prisma/client";
 import { field, getInventory, reservedQuantity, type FormState } from "./inventory";
 import { readQuantities } from "./orders";
 
+export function deliveryStatus(positions: readonly { quantity: number; deliveredQuantity: number }[]) {
+  if (positions.every((line) => line.deliveredQuantity === line.quantity)) return "Vollständig geliefert";
+  if (positions.some((line) => line.deliveredQuantity > 0)) return "Teilweise geliefert";
+  return "Lieferung offen";
+}
+
 class DeliveryValidation extends Error {
   constructor(readonly errors: Record<string, string>) {
     super("Ungültige Lieferung");

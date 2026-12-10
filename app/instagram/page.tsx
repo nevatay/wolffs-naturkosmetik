@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { getCustomerOrderHistory } from "@/lib/customer-orders";
 import { searchCustomers } from "@/lib/customer-search";
 import { db } from "@/lib/db";
-import { berlinCalendarDate, getInventory, integer } from "@/lib/inventory";
+import { berlinCalendarDate, integer } from "@/lib/inventory";
 import { Header } from "../header";
 import { AgreementForm, CustomerForm, InstagramForm } from "./forms";
+import { OrderHistory } from "./order-history";
 
 const agreementDate = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "UTC" });
 const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 2 });
-const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 
 export default async function InstagramPage({ searchParams }: {
   searchParams: Promise<{ q?: string | string[]; customer?: string | string[]; page?: string | string[] }>;
@@ -18,6 +19,7 @@ export default async function InstagramPage({ searchParams }: {
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 254) : "";
   const customerId = typeof params.customer === "string" ? integer(params.customer) : undefined;
   const requestedPage = typeof params.page === "string" ? integer(params.page) ?? 1 : 1;
+  const now = new Date();
   const [customers, customer, products, orders] = await Promise.all([
     db.customer.findMany({
       select: { id: true, name: true, email: true, type: true, contactHandle: true },
@@ -26,23 +28,10 @@ export default async function InstagramPage({ searchParams }: {
       where: { id: customerId }, include: { agreements: { orderBy: { validFrom: "desc" } } },
     }) : null,
     db.product.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
-    customerId ? db.order.findMany({
-      where: { customerId },
-      orderBy: [{ orderedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true, channel: true, status: true, confirmationExpiresAt: true, resellerPaymentDays: true,
-        positions: { select: { id: true, productId: true, quantity: true, deliveredQuantity: true, unitPriceCents: true, priceType: true, product: { select: { name: true } } } },
-      },
-    }) : [],
+    customerId ? getCustomerOrderHistory(db, customerId, now) : [],
   ]);
-  const now = new Date();
   const day = berlinCalendarDate(now);
   const latestAgreement = customer?.agreements.find((agreement) => agreement.validFrom <= day);
-  const visibleOrders = customer?.type === "RESELLER" ? orders : orders.filter((order) => order.channel === "INSTAGRAM");
-  const productIds = [...new Set(visibleOrders.filter((order) => order.status === "CONFIRMED")
-    .flatMap((order) => order.positions.map((line) => line.productId)))];
-  const inventory = productIds.length ? await getInventory(db, productIds, now) : [];
-  const reservations = new Map(inventory.flatMap((product) => [...product.reservations]));
   const formKey = customer?.id ?? "new";
   const { entries, total, page, pageCount } = searchCustomers(customers, query, requestedPage);
   function resultsUrl(targetPage: number, selectedId?: number) {
@@ -131,34 +120,7 @@ export default async function InstagramPage({ searchParams }: {
             </section>
           </div>
         )}
-        {customer && (
-          <section className="panel mt-5">
-            <h2>{customer.type === "RESELLER" ? "Bestellungen" : "Instagram-Bestellungen"} von {customer.name}</h2>
-            {visibleOrders.length ? <div className="table-scroll"><table>
-              <thead><tr><th>Bestellung</th><th>Status</th>{customer.type === "RESELLER" && <th>Konditionen</th>}<th>Offener Bedarf</th></tr></thead>
-              <tbody>{visibleOrders.map((order) => {
-                const confirmed = order.status === "CONFIRMED";
-                const status = confirmed ? "Bestätigt" : order.confirmationExpiresAt && order.confirmationExpiresAt > now
-                  ? "Wartet auf Bestätigung" : "Link abgelaufen";
-                const open = order.positions.map((line) => ({
-                  name: line.product.name,
-                  quantity: line.quantity - line.deliveredQuantity - (reservations.get(line.id) ?? 0),
-                })).filter((line) => line.quantity > 0);
-                return <tr key={order.id}>
-                  <th scope="row">#{order.id}{customer.type === "RESELLER" && <span className="muted block">{order.channel === "WEBSITE" ? "Website" : "Instagram"}</span>}</th>
-                  <td><span className="badge">{status}</span></td>
-                  {customer.type === "RESELLER" && <td>
-                    {order.resellerPaymentDays !== null && <p>{order.resellerPaymentDays} Tage Zahlungsziel</p>}
-                    <ul>{order.positions.map((line) => <li key={line.id}>
-                      {line.product.name} · {currency.format(line.unitPriceCents / 100)} pro Stück ({line.priceType})
-                    </li>)}</ul>
-                  </td>}
-                  <td>{confirmed && open.length ? open.map((line) => `${line.name} (${line.quantity})`).join(", ") : "–"}</td>
-                </tr>;
-              })}</tbody>
-            </table></div> : <p className="muted">Für diesen Kundeneintrag gibt es hier noch keine Bestellungen.</p>}
-          </section>
-        )}
+        {customer && <OrderHistory customerName={customer.name} orders={orders} />}
       </main>
     </>
   );

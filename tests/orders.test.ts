@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client";
+import { getCustomerOrderHistory } from "../lib/customer-orders";
 import { bookDelivery } from "../lib/deliveries";
 import { bookBatch, getInventory, updateProduct } from "../lib/inventory";
 import { confirmInstagramOrder as submitInstagramConfirmation, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
@@ -692,4 +693,77 @@ test("Offene Instagram-Anfragen verlangen aktuelle Allergenangaben und behalten 
   const confirmed = await findInstagramOrder(db, token);
   assert.equal(confirmed?.positions[0].unitPriceCents, 1290);
   assert.equal(confirmed?.positions[0].confirmedAllergenInfo, null);
+});
+
+test("Kundenhistorie enthält beide Kanäle und behält Bestellungen bei einem Kundentypwechsel", async () => {
+  const customer = await db.customer.create({
+    data: { name: "Testkonto Historie", email: `${randomUUID()}@example.test`, type: "RESELLER" },
+  });
+  const first = await product("Testprodukt Historie A", 5);
+  const second = await product("Testprodukt Historie B", 6);
+  assert.ok((await saveAgreement(db, form({
+    customerId: String(customer.id), minimumQuantity: "1", discount: "10", paymentDays: "14", validFrom: "2026-12-01",
+  }))).message);
+  const clock = (iso: string) => () => new Date(iso);
+  const websiteAt = clock("2026-12-10T00:00:00Z");
+  const now = new Date("2026-12-11T00:00:00Z");
+  const website = (await submitWebsiteOrder(db, checkout([[first.id, 7], [second.id, 2]], { email: customer.email }), websiteAt)).order;
+  assert.ok(website);
+  const websiteLine = await db.orderPosition.findFirstOrThrow({ where: { orderId: website.id, productId: first.id } });
+  assert.ok((await bookDelivery(db, website.id, form({
+    requestId: randomUUID(), [`quantity-${websiteLine.id}`]: "3",
+  }), websiteAt)).message);
+
+  async function instagramRequest(at: string) {
+    const request = await createInstagramOrder(db, form({
+      customerId: String(customer.id), [`quantity-${second.id}`]: "1",
+    }), clock(at));
+    assert.ok(request.token);
+    const order = await findInstagramOrder(db, request.token);
+    assert.ok(order);
+    return { order, token: request.token };
+  }
+  const expired = await instagramRequest("2026-12-09T23:59:59Z");
+  const delivered = await instagramRequest("2026-12-10T00:00:01Z");
+  const confirmedAt = clock("2026-12-10T01:00:00Z");
+  assert.ok((await confirmInstagramOrder(db, delivered.token, form({}), confirmedAt)).message);
+  assert.ok((await bookDelivery(db, delivered.order.id, form({
+    requestId: randomUUID(), [`quantity-${delivered.order.positions[0].id}`]: "1",
+  }), confirmedAt)).message);
+  const pending = await instagramRequest("2026-12-10T23:00:00Z");
+  const tiedOrder = (await submitWebsiteOrder(db, checkout([[second.id, 1]], { email: customer.email }),
+    clock("2026-12-10T23:00:00Z"))).order;
+  assert.ok(tiedOrder);
+
+  const other = (await submitWebsiteOrder(db, checkout([[first.id, 1]]), websiteAt)).order;
+  assert.ok(other);
+  const history = await getCustomerOrderHistory(db, customer.id, now);
+  assert.deepEqual(history.map(({ id }) => id), [tiedOrder.id, pending.order.id, delivered.order.id, website.id, expired.order.id]);
+  assert.deepEqual(history.map(({ channel, orderStatus, deliveryStatus }) => [channel, orderStatus, deliveryStatus]), [
+    ["WEBSITE", "Bestätigt", "Lieferung offen"],
+    ["INSTAGRAM", "Wartet auf Bestätigung", "Noch nicht freigegeben"],
+    ["INSTAGRAM", "Bestätigt", "Vollständig geliefert"],
+    ["WEBSITE", "Bestätigt", "Teilweise geliefert"],
+    ["INSTAGRAM", "Link abgelaufen", "Noch nicht freigegeben"],
+  ]);
+  assert.equal(history[1].positions[0].openDemand, null);
+  assert.equal(history[2].positions[0].remaining, 0);
+  assert.deepEqual(history[2].confirmedAt, confirmedAt());
+  assert.deepEqual(history[3].orderedAt, websiteAt());
+  assert.equal(history[3].resellerPaymentDays, 14);
+  assert.deepEqual(history[3].positions.map((line) => ({
+    name: line.product.name, quantity: line.quantity, delivered: line.deliveredQuantity,
+    remaining: line.remaining, open: line.openDemand, cents: line.unitPriceCents, type: line.priceType,
+  })), [
+    { name: first.name, quantity: 7, delivered: 3, remaining: 4, open: 2, cents: 1161, type: "B2B" },
+    { name: second.name, quantity: 2, delivered: 0, remaining: 2, open: 0, cents: 1161, type: "B2B" },
+  ]);
+
+  await db.product.update({ where: { id: first.id }, data: { priceCents: 1590 } });
+  for (const type of ["PRIVATE", "RESELLER"] as const) {
+    await db.customer.update({ where: { id: customer.id }, data: { type } });
+    assert.deepEqual(await getCustomerOrderHistory(db, customer.id, now), history);
+  }
+  const otherOrder = await db.order.findUniqueOrThrow({ where: { id: other.id } });
+  assert.deepEqual((await getCustomerOrderHistory(db, otherOrder.customerId, now)).map(({ id }) => id), [other.id]);
 });

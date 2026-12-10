@@ -76,6 +76,17 @@ Am 10.12.2026 waren alle 25 automatisierten Tests sowie Code- und Typprüfung er
 | Auswahl und Suchkontext | Die Auswahl auf Seite 2 öffnete das richtige Bearbeitungsformular und behielt Suchbegriff sowie Seite bei. Eine neue Suche begann wieder auf Seite 1. |
 | Manueller Browsertest · konkreter Suchbegriff | Die Eingabe `GRUENE ECKE` fand den gespeicherten Test-Wiederverkäufer mit „Grüne Ecke“ im Namen. Beim Anklicken öffnete sich das richtige Kundenformular und `GRUENE ECKE` blieb im Suchfeld stehen. |
 
+### Nachprüfung der Bestellhistorie pro Kunde
+
+Am 10.12.2026 waren alle 26 automatisierten Tests sowie Code- und Typprüfung erfolgreich. Beim manuellen Browsertest in Chromium wurde ein Kundeneintrag geöffnet, die Bestellhistorie geprüft und der Kundentyp im Formular in beide Richtungen geändert. Nach dem jeweiligen Neuladen waren weiterhin dieselben Bestellungen mit ihren ursprünglichen Konditionen sichtbar. Der Test lief mit einer separaten Kopie der Entwicklungsdatenbank.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Kanäle, Zeitangaben und Positionen | Website- und Instagram-Bestellungen erschienen gemeinsam und chronologisch absteigend. Erfassung und Bestätigung waren separat in Berliner Ortszeit sichtbar. Pro Position erschienen Produkt, Stückzahl, vereinbarter Stückpreis und Preisart. Der automatisierte Test prüfte zusätzlich die Reihenfolge nach Bestell-ID bei gleicher Erfassungszeit. |
+| BR-01 · Bestellstatus und Kundenzuordnung | Offene Anfragen erschienen als „Wartet auf Bestätigung“, abgelaufene Links als „Link abgelaufen“ und verbindliche Bestellungen als „Bestätigt“. Bestellungen anderer Kunden wurden ausgeblendet. |
+| BR-02 und BR-03 · Lieferung und Bedarf | Teil- und Volllieferungen waren getrennt vom Bestellstatus sichtbar. Bei der Teillieferung wurden die ausstehende Menge und der ungedeckte Bedarf getrennt angezeigt. Der Link öffnete den Lieferverlauf mit der zugeordneten Charge. Der automatisierte Test prüfte auch bestätigte Bestellungen ohne Lieferung. |
+| BR-04 · Erhalt der Konditionen | Im Browser blieb die Historie nach dem Wechsel vom Wiederverkäufer zum Privatkunden und zurück vollständig erhalten. Der automatisierte Test bestätigte, dass eine Änderung des Produktpreises die gespeicherten Preise, Preisarten und vereinbarten Zahlungsziele in der Historie nicht verändert. |
+
 ## Tests für F-004
 
 Am 10.12.2026 liefen nach der MHD-Korrektur alle 16 automatisierten Tests sowie die Code- und Typprüfung erfolgreich.
