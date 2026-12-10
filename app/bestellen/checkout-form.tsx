@@ -23,6 +23,7 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
   const order = state.order;
 
   if (order) {
+    const hasDeliveries = order.positions.some((line) => line.deliveredQuantity > 0);
     return (
       <section className="panel" aria-labelledby="order-confirmed">
         <div role="status">
@@ -33,14 +34,15 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
         </div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th><th>Reserviert</th><th>Offen</th></tr></thead>
+            <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th><th>Reserviert</th>{hasDeliveries && <th>Geliefert</th>}<th>Offen</th></tr></thead>
             <tbody>
               {order.positions.map((line, index) => (
                 <tr key={index}>
                   <th scope="row">{line.name}</th>
                   <td>{currency.format(line.unitPriceCents / 100)}</td>
                   <td>{line.quantity}</td>
-                  <td>{line.quantity - line.openQuantity}</td>
+                  <td>{line.quantity - line.openQuantity - line.deliveredQuantity}</td>
+                  {hasDeliveries && <td>{line.deliveredQuantity}</td>}
                   <td>{line.openQuantity}</td>
                 </tr>
               ))}

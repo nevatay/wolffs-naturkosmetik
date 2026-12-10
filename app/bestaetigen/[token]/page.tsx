@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { db } from "@/lib/db";
 import { findInstagramOrder, linkExpired } from "@/lib/instagram";
+import { getInventory } from "@/lib/inventory";
 import { allergenVersion } from "@/lib/orders";
 import { ConfirmForm } from "./confirm-form";
 import { confirmAction } from "./actions";
@@ -22,6 +23,9 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ t
   }
 
   const confirmed = order.status === "CONFIRMED";
+  const stock = confirmed ? await getInventory(db, order.positions.map((line) => line.productId)) : [];
+  const reservations = new Map(stock.flatMap((product) => [...product.reservations]));
+  const hasDeliveries = order.positions.some((line) => line.deliveredQuantity > 0);
   const allergens = order.positions.flatMap(({ product }) => product.allergenInfo ? [{
     id: product.id, name: product.name, text: product.allergenInfo, version: allergenVersion(product.allergenInfo),
   }] : []);
@@ -35,12 +39,12 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ t
         )}
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th>{confirmed && <><th>Reserviert</th><th>Offen</th></>}</tr></thead>
+            <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th>{confirmed && <><th>Reserviert</th>{hasDeliveries && <th>Geliefert</th>}<th>Offen</th></>}</tr></thead>
             <tbody>{order.positions.map((line) => (
               <tr key={line.id}>
                 <th scope="row">{line.product.name}</th>
                 <td>{currency.format(line.unitPriceCents / 100)}</td><td>{line.quantity}</td>
-                {confirmed && <><td>{line.quantity - line.openQuantity}</td><td>{line.openQuantity}</td></>}
+                {confirmed && <><td>{reservations.get(line.id) ?? 0}</td>{hasDeliveries && <td>{line.deliveredQuantity}</td>}<td>{line.quantity - line.deliveredQuantity - (reservations.get(line.id) ?? 0)}</td></>}
               </tr>
             ))}</tbody>
           </table>

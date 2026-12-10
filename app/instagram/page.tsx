@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { db } from "@/lib/db";
-import { integer } from "@/lib/inventory";
+import { getInventory, integer } from "@/lib/inventory";
 import { Header } from "../header";
 import { CustomerForm, InstagramForm } from "./forms";
 
@@ -28,11 +28,15 @@ export default async function InstagramPage({ searchParams }: {
       orderBy: [{ orderedAt: "desc" }, { id: "desc" }],
       select: {
         id: true, status: true, confirmationExpiresAt: true,
-        positions: { select: { openQuantity: true, product: { select: { name: true } } } },
+        positions: { select: { id: true, productId: true, quantity: true, deliveredQuantity: true, product: { select: { name: true } } } },
       },
     }) : [],
   ]);
   const now = new Date();
+  const productIds = [...new Set(orders.filter((order) => order.status === "CONFIRMED")
+    .flatMap((order) => order.positions.map((line) => line.productId)))];
+  const inventory = productIds.length ? await getInventory(db, productIds, now) : [];
+  const reservations = new Map(inventory.flatMap((product) => [...product.reservations]));
   const formKey = customer?.id ?? "new";
 
   return (
@@ -80,11 +84,14 @@ export default async function InstagramPage({ searchParams }: {
                 const confirmed = order.status === "CONFIRMED";
                 const status = confirmed ? "Bestätigt" : order.confirmationExpiresAt && order.confirmationExpiresAt > now
                   ? "Wartet auf Bestätigung" : "Link abgelaufen";
-                const open = order.positions.filter((position) => position.openQuantity > 0);
+                const open = order.positions.map((line) => ({
+                  name: line.product.name,
+                  quantity: line.quantity - line.deliveredQuantity - (reservations.get(line.id) ?? 0),
+                })).filter((line) => line.quantity > 0);
                 return <tr key={order.id}>
                   <th scope="row">#{order.id}</th>
                   <td><span className="badge">{status}</span></td>
-                  <td>{confirmed && open.length ? open.map((line) => `${line.product.name} (${line.openQuantity})`).join(", ") : "–"}</td>
+                  <td>{confirmed && open.length ? open.map((line) => `${line.name} (${line.quantity})`).join(", ") : "–"}</td>
                 </tr>;
               })}</tbody>
             </table></div> : <p className="muted">Für diesen Kundeneintrag gibt es noch keine Instagram-Bestellungen.</p>}

@@ -9,7 +9,7 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 | F-001 | **Produktion einbuchen und Bestand prüfen.** Nina legt bei Bedarf ein Produkt mit regulärem Verkaufspreis, Allergen-Information und individuellem Mindestbestand an. Sie erfasst produzierte Menge, Herstellungsdatum und Mindesthaltbarkeitsdatum einer Charge und sieht danach den verfügbaren Bestand. | 1 | fertig | BR-02, BR-03 · Produkt, Charge |
 | F-002 | **Website-Bestellung abschicken.** Die Kundin gibt ihre Kundendaten an, wählt Produkte und bestätigt bei relevanten Inhaltsstoffen die Allergen-Information. Mit „Bestellung abschicken“ wird die Bestellung verbindlich. Die App reserviert sofort die verfügbare Menge im gemeinsamen Bestand und zeigt die fehlende Menge als offenen Bedarf. Für Privatkundinnen beginnt die Zahlungsfrist von 48 Stunden mit der verbindlichen Bestellung. | 1 | fertig | BR-01, BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
 | F-003 | **Kundendaten pflegen und Instagram-Bestellung bestätigen lassen.** Nina findet den passenden Kundeneintrag oder legt ihn an. Sie kann Name, Kundentyp, E-Mail und den Instagram-Handle, falls vorhanden, pflegen. Sie erfasst die Anfrage und versendet den Bestätigungslink. Die Kundin bestätigt innerhalb von 24 Stunden ausdrücklich und bestätigt vorher gegebenenfalls die Allergen-Information. Erst dann reserviert die App sofort die verfügbare Menge, zeigt Fehlmengen als offenen Bedarf und startet für Privatkundinnen die Zahlungsfrist von 48 Stunden. Läuft der Link ab, bleibt die Ware frei. | 1 | fertig | BR-01, BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
-| F-004 | **Bestellung ausliefern und Chargen nachvollziehen.** Nina erfasst eine vollständige oder teilweise Lieferung. Die App verwendet automatisch zuerst die Charge mit dem frühesten Mindesthaltbarkeitsdatum und kann eine Bestellposition aus mehreren Chargen beliefern. Nina kann je Kundin und Bestellposition nachvollziehen, welche Menge aus welcher Charge geliefert wurde. Offene Mengen bleiben sichtbar, damit sie über Nachproduktion und Liefertermin entscheiden kann. | 1 | offen | BR-02, BR-03 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
+| F-004 | **Bestellung ausliefern und Chargen nachvollziehen.** Nina erfasst eine vollständige oder teilweise Lieferung. Die App verwendet automatisch zuerst die Charge mit dem frühesten Mindesthaltbarkeitsdatum und kann eine Bestellposition aus mehreren Chargen beliefern. Nina kann je Kundin und Bestellposition nachvollziehen, welche Menge aus welcher Charge geliefert wurde. Offene Mengen bleiben sichtbar, damit sie über Nachproduktion und Liefertermin entscheiden kann. | 1 | fertig | BR-02, BR-03 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
 | F-005 | **Wiederverkäuferbestellung zu vereinbarten Konditionen erfassen.** Nina hinterlegt Mindestbestellmenge, Rabatt, Zahlungsziel und Gültigkeitszeitraum je Wiederverkäufer. Erreicht die Summe aller Stückzahlen die Mindestbestellmenge, gelten die vereinbarten B2B-Konditionen. Darunter gilt automatisch der B2C-Preis. Neue Vereinbarungen gelten ab ihrem Gültigkeitsdatum für neue Bestellungen. Bestehende Bestellungen behalten ihre Konditionen. Ein Test für „Grüne Ecke“ prüft den Wechsel von 30 auf 14 Tage mit zusätzlichen 2 % Rabatt und den Erhalt der bisherigen Konditionen bei älteren Bestellungen. | 1 | offen | BR-04 · Kunde, Konditionsvereinbarung, Bestellung, Bestellposition, Produkt |
 | F-006 | **Rechnung erstellen und Zahlungen verbuchen.** Nina erstellt zu einer Bestellung die zugehörige Rechnung mit Gesamtbetrag und Fälligkeit. Die App übernimmt die geltende Zahlungsfrist. Nina erfasst eine oder mehrere Zahlungen mit Eingangsdatum, Betrag und Zahlungsart. Die App zeigt den offenen Betrag und den Status „offen“, „teilweise bezahlt“ oder „bezahlt“. | 2 | offen | BR-01, BR-04 · Kunde, Konditionsvereinbarung, Bestellung, Bestellposition, Rechnung, Zahlung |
 | F-007 | **E-Mail-Bestellungen und Messeverkäufe erfassen.** Nina erfasst Kundin, Produkte, Mengen und Verkaufskanal. Sobald die Bestellung oder der Verkauf verbindlich ist, aktualisiert die App den gemeinsamen Bestand unmittelbar. Übersteigt die Menge den verfügbaren Bestand, reserviert die App die verfügbare Menge und zeigt die Differenz als offenen Bedarf. | 2 | offen | BR-02 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
@@ -63,6 +63,29 @@ Am 10.12.2026 wurden folgende Prüfungen im Browser erfolgreich durchgeführt.
 Bestellung Nr. 4 ist bestätigt. Die Datenbank enthält 3 bestellte, 0 reservierte und 3 offene Stück.
 
 Am selben Tag liefen alle 11 automatisierten Tests und der Produktionsbuild erfolgreich durch.
+
+
+## Tests für F-004
+
+Am 10.12.2026 liefen nach der MHD-Korrektur alle 16 automatisierten Tests sowie die Code- und Typprüfung erfolgreich.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| BR-02 · Zentraler Bestand | Die Tests bestätigen, dass Lieferungen den Chargenbestand und die Reservierung sofort vermindern. Reservierungen anderer Bestellungen bleiben über beide Verkaufskanäle geschützt. |
+| BR-02 · Offene Mengen | Nach einer Teillieferung bleibt die Fehlmenge sichtbar. Freie Stücke aus einer neu eingebuchten Charge können die Bestellung vervollständigen. |
+| BR-02 · Gültigkeit und Wiederholungen | Unbestätigte Bestellungen, fremde Positionen und Mengen über dem lieferbaren Bestand wurden abgewiesen. Wiederholte Buchungen wurden nur einmal gezählt. Bei gleichzeitigen Lieferungen wurden freie Stücke nur einmal verbraucht. |
+| BR-03 · Chargenreihenfolge und Nachverfolgung | Die Charge mit dem früheren Mindesthaltbarkeitsdatum wurde zuerst geleert. Die restliche Menge kam aus der nächsten Charge. Die Zuordnung zu Kundin, Bestellposition, Charge und Stückzahl blieb im Lieferverlauf erhalten. Die Restpostenerkennung gehört zu F-008. |
+| BR-02 und BR-03 · MHD-Korrektur | Die automatisierten Tests prüfen den MHD-Tageswechsel in Berliner Ortszeit, den Ausschluss abgelaufener Chargen, die Reihenfolge der verbleibenden Reservierungen und die erneute Deckung offener Mengen durch nachproduzierte Ware. Website und Instagram reservieren keine abgelaufenen Chargen. |
+
+### Manueller Browsertest und lokale Nachprüfung
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Manueller Browsertest vor der Korrektur | Die Buchung von zehn Stück war erfolgreich. Dabei wurde Charge #1 trotz überschrittenem MHD ausgewählt. Dieser Befund war der Anlass für die MHD-Korrektur. |
+| Bestehender Lieferverlauf nach der Korrektur | Die lokale App zeigte die Kennzeichnung „MHD überschritten“ in der Chargenübersicht. Die bereits gebuchte Lieferung blieb im Lieferverlauf erhalten. |
+| Korrigierter Ablauf im lokalen Produktionsbuild | Der erneute HTTP-Formulartest mit separater Datenbank bestätigte, dass die abgelaufene Charge mit acht Stück in der Übersicht markiert war. Ihre Stückzahl blieb bei beiden Lieferungen unverändert, und sie erschien in keiner Lieferzuordnung. |
+| Chargenzuordnung bei Teil- und Volllieferung | Die erste Lieferbuchung über drei Stück nahm zwei Stück aus der haltbaren Charge mit dem früheren MHD und ein Stück aus der nächsten. Die zweite Lieferung nahm die letzten zwei bestellten Stück aus derselben nächsten Charge. Danach zeigte die App „Vollständig geliefert“ und den Lieferverlauf. Ein Stück blieb als haltbarer Bestand verfügbar. |
+| Wiederholung und Mengenprüfung | Erneutes Absenden der ersten Lieferung erzeugte keine zweite Buchung. Drei angeforderte Stück wurden nach der Teillieferung mit dem Hinweis auf höchstens zwei lieferbare Stück abgewiesen. |
 
 ## Offene Fragen
 

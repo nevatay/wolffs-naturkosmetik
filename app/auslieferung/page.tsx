@@ -1,0 +1,96 @@
+import { randomUUID } from "node:crypto";
+import { PackageOpen } from "lucide-react";
+import { connection } from "next/server";
+import { db } from "@/lib/db";
+import { getInventory } from "@/lib/inventory";
+import { Header } from "../header";
+import { DeliveryForm } from "./delivery-form";
+
+const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "UTC" });
+const timestamp = new Intl.DateTimeFormat("de-DE", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin",
+});
+
+export const metadata = { title: "Auslieferung", robots: { index: false, follow: false } };
+
+export default async function DeliveriesPage() {
+  await connection();
+  const orders = await db.order.findMany({
+    where: { status: "CONFIRMED" },
+    orderBy: [{ orderedAt: "desc" }, { id: "desc" }],
+    include: {
+      customer: { select: { name: true } },
+      positions: { orderBy: { id: "asc" }, include: { product: { select: { name: true } } } },
+      deliveries: {
+        orderBy: [{ deliveredAt: "desc" }, { id: "desc" }],
+        include: {
+          lines: {
+            orderBy: [{ positionId: "asc" }, { batch: { bestBefore: "asc" } }, { batchId: "asc" }],
+            include: { batch: true, position: { include: { product: { select: { name: true } } } } },
+          },
+        },
+      },
+    },
+  });
+  const productIds = [...new Set(orders.flatMap((order) => order.positions.map((position) => position.productId)))];
+  const inventory = await getInventory(db, productIds);
+  const stock = new Map(inventory.map((product) => [product.id, product]));
+
+  return (
+    <>
+      <Header active="delivery" />
+      <main className="shell dashboard">
+        <h1>Auslieferung</h1>
+        {orders.length === 0 && (
+          <section className="panel empty">
+            <PackageOpen size={29} aria-hidden="true" />
+            <p>Es gibt noch keine bestätigten Bestellungen.</p>
+            <p className="muted">Sobald eine Bestellung bestätigt ist, erscheint sie hier.</p>
+          </section>
+        )}
+        {orders.map((order) => {
+          const complete = order.positions.every((line) => line.quantity === line.deliveredQuantity);
+          const started = order.deliveries.length > 0;
+          return (
+            <article key={order.id} className="panel stock" aria-labelledby={`order-${order.id}`}>
+              <div className="stock-heading">
+                <div>
+                  <h2 id={`order-${order.id}`}>Bestellung #{order.id} · {order.customer.name}</h2>
+                  <p className="muted">{order.channel === "WEBSITE" ? "Website" : "Instagram"} · {timestamp.format(order.orderedAt)}</p>
+                </div>
+                <span className={complete ? "badge delivered-badge" : "badge"}>
+                  {complete ? "Vollständig geliefert" : started ? "Teilweise geliefert" : "Lieferung offen"}
+                </span>
+              </div>
+              <DeliveryForm orderId={order.id} requestId={randomUUID()} lines={order.positions.map((line) => {
+                const remaining = line.quantity - line.deliveredQuantity;
+                const product = stock.get(line.productId);
+                const reserved = product?.reservations.get(line.id) ?? 0;
+                return {
+                  id: line.id, name: line.product.name, ordered: line.quantity, delivered: line.deliveredQuantity,
+                  reserved, shortage: remaining - reserved,
+                  deliverable: Math.min(remaining, reserved + (product?.availableStock ?? 0)),
+                };
+              })} />
+              {started && <section className="mt-5" aria-labelledby={`history-${order.id}`}>
+                <h3 id={`history-${order.id}`}>Lieferverlauf</h3>
+                <div className="table-scroll">
+                  <table>
+                    <thead><tr><th>Lieferung</th><th>Bestellposition</th><th>Charge</th><th>Mindestens haltbar bis</th><th>Gelieferte Stück</th></tr></thead>
+                    <tbody>{order.deliveries.flatMap((delivery) => delivery.lines.map((line) => (
+                      <tr key={`${delivery.id}-${line.positionId}-${line.batchId}`}>
+                        <td>#{delivery.id} · {timestamp.format(delivery.deliveredAt)}</td>
+                        <th scope="row">{line.position.product.name} (#{line.positionId})</th>
+                        <td>#{line.batchId}</td><td>{date.format(line.batch.bestBefore)}</td><td>{line.quantity}</td>
+                      </tr>
+                    )))}</tbody>
+                  </table>
+                </div>
+              </section>}
+            </article>
+          );
+        })}
+      </main>
+    </>
+  );
+}

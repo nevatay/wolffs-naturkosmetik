@@ -18,13 +18,14 @@ model Product {
 }
 
 model Batch {
-  id                Int      @id @default(autoincrement())
+  id                Int            @id @default(autoincrement())
   productId         Int
-  product           Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product           Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
   manufacturedOn    DateTime
   bestBefore        DateTime
   producedQuantity  Int
   availableQuantity Int
+  deliveryLines     DeliveryLine[]
 
   @@index([productId, bestBefore])
 }
@@ -70,22 +71,50 @@ model Order {
   confirmationExpiresAt DateTime?
   paymentDueAt          DateTime?
   positions             OrderPosition[]
+  deliveries            Delivery[]
 
   @@index([customerId])
 }
 
 model OrderPosition {
-  id                    Int       @id @default(autoincrement())
+  id                    Int            @id @default(autoincrement())
   orderId               Int
-  order                 Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order                 Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
   productId             Int
-  product               Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product               Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
   quantity              Int
   unitPriceCents        Int
   priceType             PriceType
   openQuantity          Int
+  deliveredQuantity     Int            @default(0)
+  deliveryLines         DeliveryLine[]
   confirmedAllergenInfo String?
 
   @@unique([orderId, productId])
   @@index([productId])
+}
+
+model Delivery {
+  id          Int            @id @default(autoincrement())
+  requestId   String         @unique
+  orderId     Int
+  order       Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  deliveredAt DateTime       @default(now())
+  lines       DeliveryLine[]
+
+  @@index([orderId])
+}
+
+model DeliveryLine {
+  deliveryId Int
+  delivery   Delivery      @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  positionId Int
+  position   OrderPosition @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  batchId    Int
+  batch      Batch         @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  quantity   Int
+
+  @@id([deliveryId, positionId, batchId])
+  @@index([positionId])
+  @@index([batchId])
 }

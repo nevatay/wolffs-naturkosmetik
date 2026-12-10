@@ -51,13 +51,14 @@ export default async function Home() {
               {product.batches.length ? (
                 <div className="table-scroll">
                   <table aria-label={`Chargen für ${product.name}`}>
-                    <thead><tr><th>Charge</th><th>Hergestellt</th><th>Mindestens haltbar bis</th><th>Produziert</th><th>Chargenbestand</th></tr></thead>
+                    <thead><tr><th>Charge</th><th>Hergestellt</th><th>Mindestens haltbar bis</th><th>MHD-Status</th><th>Produziert</th><th>Chargenbestand</th></tr></thead>
                     <tbody>
                       {product.batches.map((batch) => (
                         <tr key={batch.id}>
                           <th scope="row">#{batch.id}</th>
                           <td>{date.format(batch.manufacturedOn)}</td>
                           <td>{date.format(batch.bestBefore)}</td>
+                          <td>{batch.expired ? <span className="badge">MHD überschritten</span> : "–"}</td>
                           <td>{quantity.format(batch.producedQuantity)}</td>
                           <td>{quantity.format(batch.availableQuantity)}</td>
                         </tr>

@@ -111,7 +111,7 @@ export async function confirmInstagramOrder(
       }
       if (Object.keys(errors).length) throw new ConfirmationError(errors);
 
-      const products = await getInventory(tx, order.positions.map(({ productId }) => productId));
+      const products = await getInventory(tx, order.positions.map(({ productId }) => productId), confirmedAt);
       const stock = new Map(products.map(({ id, availableStock }) => [id, availableStock]));
       await tx.order.update({
         where: { id: order.id },

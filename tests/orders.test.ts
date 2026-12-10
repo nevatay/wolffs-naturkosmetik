@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client";
+import { bookDelivery } from "../lib/deliveries";
 import { bookBatch, getInventory } from "../lib/inventory";
 import { confirmInstagramOrder, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
 import { allergenVersion, submitWebsiteOrder } from "../lib/orders";
@@ -234,4 +235,178 @@ test("BR-01: an der 24-Stunden-Grenze läuft der Instagram-Link ab und der Besta
   assert.notEqual(other.token, result.token);
   assert.ok((await confirmInstagramOrder(db, other.token, form({}))).message);
   assert.equal((await findInstagramOrder(db, other.token))?.paymentDueAt, null);
+});
+
+test("F-004 · BR-02 und BR-03: Teillieferung nach MHD, Nachproduktion und vollständiger Lieferverlauf", async () => {
+  const item = await product("Lieferung mit mehreren Chargen", 3);
+  assert.equal((await bookBatch(db, form({
+    productId: String(item.id), producedQuantity: "2",
+    manufacturedOn: "2025-02-01", bestBefore: "2029-02-01",
+  }))).errors, undefined);
+  const [early, late] = (await getInventory(db, [item.id]))[0].batches;
+  const checkoutResult = await submitWebsiteOrder(db, checkout([[item.id, 7]]));
+  assert.ok(checkoutResult.order);
+  const orderId = checkoutResult.order.id;
+  const position = await db.orderPosition.findFirstOrThrow({ where: { orderId } });
+  const key = `quantity-${position.id}`;
+  const stock = async () => {
+    const [itemStock] = await getInventory(db, [item.id]);
+    return [itemStock.availableStock, itemStock.reservedStock, itemStock.openDemand];
+  };
+  assert.deepEqual(await stock(), [0, 5, 2]);
+  const firstDelivery = form({ requestId: randomUUID(), [key]: "4" });
+  assert.equal((await bookDelivery(db, orderId, firstDelivery)).errors, undefined);
+  assert.equal((await bookDelivery(db, orderId, firstDelivery)).errors, undefined);
+  assert.deepEqual(await stock(), [0, 1, 2]);
+  assert.ok((await bookDelivery(db, orderId, form({ requestId: randomUUID(), [key]: "2" }))).errors?.[key]);
+
+  assert.equal((await bookBatch(db, form({
+    productId: String(item.id), producedQuantity: "3",
+    manufacturedOn: "2025-02-01", bestBefore: "2031-02-01",
+  }))).errors, undefined);
+  const newest = (await getInventory(db, [item.id]))[0].batches[2];
+  assert.equal((await bookDelivery(db, orderId, form({ requestId: randomUUID(), [key]: "3" }))).errors, undefined);
+  assert.deepEqual(await stock(), [1, 0, 0]);
+  const stored = await db.order.findUniqueOrThrow({
+    where: { id: orderId },
+    include: { customer: true, positions: true, deliveries: { orderBy: { id: "asc" }, include: { lines: true } } },
+  });
+  assert.equal(stored.customer.name, "Testkundin");
+  assert.equal(stored.positions[0].deliveredQuantity, 7);
+  assert.equal(stored.positions[0].openQuantity, 0);
+  assert.deepEqual(stored.deliveries.map(({ lines }) =>
+    lines.map((line) => [line.positionId, line.batchId, line.quantity]).sort((a, b) => a[1] - b[1])
+  ), [
+    [[position.id, late.id, 2], [position.id, early.id, 2]],
+    [[position.id, late.id, 1], [position.id, newest.id, 2]],
+  ]);
+  assert.deepEqual((await getInventory(db, [item.id]))[0].batches.map((batch) => batch.availableQuantity), [0, 0, 1]);
+  assert.ok((await bookDelivery(db, orderId, form({ requestId: randomUUID(), [key]: "1" }))).errors?.[key]);
+});
+
+test("F-004 · BR-02: kanalübergreifende Reservierungen bleiben geschützt und ungültige Buchungen ändern keinen Bestand", async () => {
+  const item = await product("Gemeinsamer Lieferbestand", 3);
+  const extra = await product("Zweite Lieferposition", 1);
+  const website = (await submitWebsiteOrder(db, checkout([[item.id, 3]]))).order!;
+  const customerId = (await db.order.findUniqueOrThrow({ where: { id: website.id } })).customerId;
+  const { token } = await createInstagramOrder(db, form({
+    customerId: String(customerId), [`quantity-${item.id}`]: "2", [`quantity-${extra.id}`]: "1",
+  }));
+  assert.ok(token);
+  const instagram = (await findInstagramOrder(db, token))!;
+  const key = `quantity-${instagram.positions.find((line) => line.productId === item.id)!.id}`;
+  const extraKey = `quantity-${instagram.positions.find((line) => line.productId === extra.id)!.id}`;
+  const data = form({ requestId: randomUUID(), [key]: "1", [extraKey]: "1" });
+  assert.ok((await bookDelivery(db, instagram.id, data)).errors?.form);
+  assert.equal((await confirmInstagramOrder(db, token, new FormData())).errors, undefined);
+  assert.ok((await bookDelivery(db, instagram.id, data)).errors?.[key]);
+  assert.equal(await db.delivery.count({ where: { orderId: instagram.id } }), 0);
+  assert.equal((await getInventory(db, [extra.id]))[0].batches[0].availableQuantity, 1);
+
+  const websiteLine = await db.orderPosition.findFirstOrThrow({ where: { orderId: website.id } });
+  assert.ok((await bookDelivery(db, instagram.id, form({
+    requestId: randomUUID(), [`quantity-${websiteLine.id}`]: "1",
+  }))).errors?.form);
+  assert.equal((await bookDelivery(db, website.id, form({
+    requestId: randomUUID(), [`quantity-${websiteLine.id}`]: "3",
+  }))).errors, undefined);
+  const [stock] = await getInventory(db, [item.id]);
+  assert.deepEqual([stock.availableStock, stock.reservedStock, stock.openDemand], [0, 0, 2]);
+});
+
+test("F-004 · BR-02: gleichzeitige Lieferungen können freie Stücke nur einmal verwenden", async () => {
+  const item = await product("Gleichzeitige Lieferungen", 0);
+  const a = (await submitWebsiteOrder(db, checkout([[item.id, 2]]))).order!;
+  const b = (await submitWebsiteOrder(db, checkout([[item.id, 2]]))).order!;
+  assert.equal((await bookBatch(db, form({
+    productId: String(item.id), producedQuantity: "2",
+    manufacturedOn: "2025-02-01", bestBefore: "2030-02-01",
+  }))).errors, undefined);
+
+  const first = await db.orderPosition.findFirstOrThrow({ where: { orderId: a.id } });
+  const second = await db.orderPosition.findFirstOrThrow({ where: { orderId: b.id } });
+  const results = await Promise.all([first, second].map((line) => bookDelivery(db, line.orderId, form({
+    requestId: randomUUID(), [`quantity-${line.id}`]: "2",
+  }))));
+  assert.equal(results.filter((result) => result.message).length, 1);
+  assert.equal(results.filter((result) => result.errors).length, 1);
+  const [stock] = await getInventory(db, [item.id]);
+  assert.deepEqual([stock.availableStock, stock.reservedStock, stock.openDemand], [0, 0, 2]);
+});
+
+test("BR-02/BR-03: Nach MHD-Ablauf bleiben Reservierungen nur durch haltbare Chargen gedeckt", async () => {
+  const item = await product("Liefermengen an der MHD-Grenze", 0);
+  const batchData = { productId: String(item.id), manufacturedOn: "2025-02-01" };
+  assert.equal((await bookBatch(db, form({
+    ...batchData, producedQuantity: "4", bestBefore: "2090-01-04",
+  }))).errors, undefined);
+  assert.equal((await bookBatch(db, form({
+    ...batchData, producedQuantity: "5", bestBefore: "2090-01-05",
+  }))).errors, undefined);
+
+  const first = (await submitWebsiteOrder(db, checkout([[item.id, 4]]))).order!;
+  const second = (await submitWebsiteOrder(db, checkout([[item.id, 4]]))).order!;
+  const a = await db.orderPosition.findFirstOrThrow({ where: { orderId: first.id } });
+  const b = await db.orderPosition.findFirstOrThrow({ where: { orderId: second.id } });
+  const midnight = new Date("2090-01-04T23:00:00Z");
+  const stock = async (now = midnight) => (await getInventory(db, [item.id], now))[0];
+
+  const before = await stock(new Date(midnight.getTime() - 1));
+  assert.equal(before.batches[0].expired, false);
+  assert.equal(before.availableStock, 1);
+  assert.equal(before.reservedStock, 8);
+
+  const expired = await stock();
+  const [early, late] = expired.batches;
+  assert.equal(early.expired, true);
+  assert.equal(early.availableQuantity, 4);
+  assert.equal(late.expired, false);
+  assert.deepEqual([expired.availableStock, expired.reservedStock, expired.openDemand], [0, 5, 3]);
+  assert.deepEqual([...expired.reservations], [[a.id, 4], [b.id, 1]]);
+
+  const newer = `quantity-${b.id}`;
+  assert.ok((await bookDelivery(db, second.id, form({
+    requestId: randomUUID(), [newer]: "2",
+  }), () => midnight)).errors?.[newer]);
+  assert.equal((await bookDelivery(db, second.id, form({
+    requestId: randomUUID(), [newer]: "1",
+  }), () => midnight)).errors, undefined);
+  assert.equal((await bookDelivery(db, first.id, form({
+    requestId: randomUUID(), [`quantity-${a.id}`]: "4",
+  }), () => midnight)).errors, undefined);
+
+  const after = await stock();
+  assert.deepEqual([after.availableStock, after.reservedStock, after.openDemand], [0, 0, 3]);
+  assert.deepEqual(after.batches.map((batch) => batch.availableQuantity), [4, 0]);
+  const allocations = await db.deliveryLine.findMany({ where: { positionId: { in: [a.id, b.id] } } });
+  assert.equal(allocations.length, 2);
+  assert.ok(allocations.every((line) => line.batchId === late.id));
+
+  assert.equal((await bookBatch(db, form({
+    ...batchData, producedQuantity: "2", bestBefore: "2090-01-06",
+  }))).errors, undefined);
+  const restocked = await stock();
+  assert.deepEqual([restocked.availableStock, restocked.reservedStock, restocked.openDemand], [0, 2, 1]);
+  assert.equal(restocked.reservations.get(b.id), 2);
+});
+
+test("BR-02: Website und Instagram reservieren keine abgelaufenen Chargen", async () => {
+  const item = await product("Nur überschrittenes MHD", 0);
+  assert.equal((await bookBatch(db, form({
+    productId: String(item.id), producedQuantity: "10",
+    manufacturedOn: "2020-01-01", bestBefore: "2020-02-01",
+  }))).errors, undefined);
+
+  const website = (await submitWebsiteOrder(db, checkout([[item.id, 2]]))).order!;
+  assert.equal(website.positions[0].openQuantity, 2);
+  const order = await db.order.findUniqueOrThrow({ where: { id: website.id } });
+  const { token } = await createInstagramOrder(db, form({
+    customerId: String(order.customerId), [`quantity-${item.id}`]: "1",
+  }));
+  assert.ok(token);
+  assert.equal((await confirmInstagramOrder(db, token, new FormData())).errors, undefined);
+  assert.equal((await findInstagramOrder(db, token))?.positions[0].openQuantity, 1);
+  const [stock] = await getInventory(db, [item.id]);
+  assert.deepEqual([stock.availableStock, stock.reservedStock, stock.openDemand], [0, 0, 3]);
+  assert.equal(stock.batches[0].availableQuantity, 10);
 });

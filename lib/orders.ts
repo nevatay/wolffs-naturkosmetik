@@ -6,7 +6,7 @@ export type CheckoutState = FormState & {
   order?: {
     id: number;
     paymentDueAt: string | null;
-    positions: { name: string; quantity: number; openQuantity: number; unitPriceCents: number }[];
+    positions: { name: string; quantity: number; openQuantity: number; deliveredQuantity: number; unitPriceCents: number }[];
   };
 };
 
@@ -73,8 +73,11 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Prom
         throw new CheckoutValidation({ form: "Bitte lade die Bestellseite neu." });
       }
 
+      const now = new Date();
+      const productIds = order ? order.positions.map((line) => line.productId) : [...quantities.keys()];
+      const products = await getInventory(tx, productIds, now);
+      const stock = new Map(products.map((product) => [product.id, product]));
       if (!order) {
-        const products = await getInventory(tx, [...quantities.keys()]);
         if (products.length !== quantities.size) {
           throw new CheckoutValidation({ products: "Ein ausgewähltes Produkt ist nicht mehr verfügbar." });
         }
@@ -86,7 +89,7 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Prom
         }
         if (Object.keys(errors).length) throw new CheckoutValidation(errors);
 
-        const confirmedAt = new Date();
+        const confirmedAt = now;
         order = await tx.order.create({
           data: {
             requestId, customerId: customer.id, orderedAt: confirmedAt, channel: "WEBSITE",
@@ -116,9 +119,13 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Prom
         order: {
           id: order.id,
           paymentDueAt: order.paymentDueAt?.toISOString() ?? null,
-          positions: order.positions.map(({ product, quantity, openQuantity, unitPriceCents }) => ({
-            name: product.name, quantity, openQuantity, unitPriceCents,
-          })),
+          positions: order.positions.map(({ id, productId, product, quantity, openQuantity, deliveredQuantity, unitPriceCents }) => {
+            const reserved = stock.get(productId)?.reservations.get(id);
+            return {
+              name: product.name, quantity, deliveredQuantity, unitPriceCents,
+              openQuantity: reserved === undefined ? openQuantity : quantity - deliveredQuantity - reserved,
+            };
+          }),
         },
       };
     });

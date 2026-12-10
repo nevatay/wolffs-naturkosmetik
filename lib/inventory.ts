@@ -45,12 +45,14 @@ export async function createProduct(db: PrismaClient, data: FormData): Promise<F
   return { message: "Produkt angelegt." };
 }
 
+const berlinDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
+
 export async function bookBatch(db: PrismaClient, data: FormData): Promise<FormState> {
   const productId = integer(field(data, "productId"));
   const producedQuantity = integer(field(data, "producedQuantity"));
   const manufacturedOn = calendarDate(field(data, "manufacturedOn"));
   const bestBefore = calendarDate(field(data, "bestBefore"));
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+  const today = berlinDate.format(new Date());
   const errors: Record<string, string> = {};
 
   if (!productId) errors.productId = "Bitte wähle ein Produkt.";
@@ -75,19 +77,37 @@ export async function bookBatch(db: PrismaClient, data: FormData): Promise<FormS
   return { message: "Charge eingebucht. Der Bestand wurde aktualisiert." };
 }
 
-export async function getInventory(db: Pick<PrismaClient, "product">, productIds?: number[]) {
+export function reservedQuantity(position: { quantity: number; openQuantity: number; deliveredQuantity: number }) {
+  return position.quantity - position.openQuantity - position.deliveredQuantity;
+}
+
+export async function getInventory(db: Pick<PrismaClient, "product">, productIds?: number[], now = new Date()) {
+  const cutoff = calendarDate(berlinDate.format(now))!;
   const products = await db.product.findMany({
     where: productIds ? { id: { in: productIds } } : undefined,
     orderBy: [{ name: "asc" }, { id: "asc" }],
     include: {
       batches: { orderBy: [{ bestBefore: "asc" }, { id: "asc" }] },
-      positions: { where: { order: { status: "CONFIRMED" } }, select: { quantity: true, openQuantity: true } },
+      positions: {
+        where: { order: { status: "CONFIRMED" } },
+        orderBy: [{ order: { confirmedAt: "asc" } }, { orderId: "asc" }],
+        select: { id: true, quantity: true, openQuantity: true, deliveredQuantity: true },
+      },
     },
   });
   return products.map(({ positions, ...product }) => {
-    const reservedStock = positions.reduce((total, line) => total + line.quantity - line.openQuantity, 0);
-    const openDemand = positions.reduce((total, line) => total + line.openQuantity, 0);
-    const batchStock = product.batches.reduce((total, batch) => total + batch.availableQuantity, 0);
-    return { ...product, availableStock: batchStock - reservedStock, reservedStock, openDemand };
+    const batches = product.batches.map((batch) => ({ ...batch, expired: batch.bestBefore < cutoff }));
+    const deliverableStock = batches.reduce((total, batch) => total + (batch.expired ? 0 : batch.availableQuantity), 0);
+    let availableStock = deliverableStock;
+    let openDemand = 0;
+    const reservations = new Map<number, number>();
+    for (const position of positions) {
+      // Preserve existing claims in confirmation order when expiry reduces stock.
+      const reserved = Math.min(availableStock, reservedQuantity(position));
+      reservations.set(position.id, reserved);
+      availableStock -= reserved;
+      openDemand += position.quantity - position.deliveredQuantity - reserved;
+    }
+    return { ...product, batches, availableStock, reservedStock: deliverableStock - availableStock, openDemand, reservations };
   });
 }

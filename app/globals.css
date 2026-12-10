@@ -77,3 +77,10 @@ tbody tr:hover { background: #f4f4e9; }
 .checkout time { font-variant-numeric: tabular-nums; }
 .checkout td { text-align: right; }
 .checkout-link { display: inline-block; margin-top: 1rem; color: var(--green); text-decoration: underline; }
+
+.delivery-positions tr > :not(:first-child) { text-align: right; }
+.delivery-positions td { vertical-align: top; }
+.delivery-positions input { width: 7rem; }
+.delivery-positions .error { white-space: normal; max-width: 13rem; margin-left: auto; }
+.delivered-badge { background: #e8eee1; color: var(--green); }
+.stock-heading > .badge { align-self: flex-start; }
