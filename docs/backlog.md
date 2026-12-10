@@ -108,14 +108,29 @@ Am 10.12.2026 liefen alle 18 automatisierten Tests, die Code- und Typprüfung so
 | Mindestmenge unterschreiten | Im lokalen Formulartest wurde eine Website-Bestellung über ein Stück zum regulären Preis von 10,00 € bestätigt. |
 | Vorhandene Bestellungen | Der erneute lesende Vergleich mit der Sicherung vor F-005 bestätigte die ursprünglichen Zahlungsfristen aller vier damaligen Bestellungen sowie Preisart und Stückpreise aller vier damaligen Positionen. |
 
+**Nachprüfung zum Kundentyp bei Instagram.** Wechsel von privat zu Wiederverkäufer und umgekehrt lassen die Zahlungsfrist der Anfrage unverändert. Ohne B2B-Vereinbarung bleiben 48 Stunden bei ursprünglich privaten Anfragen erhalten. Ursprüngliche Wiederverkäuferanfragen ohne B2B-Vereinbarung erhalten keine Frist, und vereinbarte 14 Tage bleiben bei B2B bestehen. Die Migration wurde zusätzlich mit drei älteren offenen Anfragen in einer separaten Datenbank geprüft. Alle vorhandenen Daten der lokalen Entwicklungsdatenbank wurden unverändert übernommen.
+
+## Nachprüfung zur Produktbearbeitung und zu Allergenhinweisen
+
+Am 10.12.2026 waren alle 22 automatisierten Tests sowie Code- und Typprüfung erfolgreich.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Produktdaten bearbeiten | Name, Preis, Mindestbestand und Hinweis ließen sich ändern. Chargen, bestätigte Stückpreise und bestätigte Hinweise blieben erhalten. Ein vorhandener Hinweis ließ sich nur mit ausdrücklicher Bestätigung vollständig entfernen. |
+| BR-01 · Aktuelle Angaben | Neue, geänderte und entfernte Hinweise wurden für Website und Instagram getestet. Ungeprüfte Angaben verhinderten die verbindliche Bestätigung. Bei vorhandenen Hinweisen war die ausdrückliche Bestätigung des aktuellen Wortlauts erforderlich. |
+| Lokaler HTTP-Formulartest | In einer separaten Datenbank wurde ein Produkt bearbeitet und sein Hinweis entfernt. Die zuvor geöffneten Website- und Instagram-Formulare wurden abgewiesen. Die Website behielt die Stückzahl und zeigte den neuen Preis. Instagram behielt den erfassten Preis. Beide Bestellungen ließen sich mit aktualisierten Formularen bestätigen. |
+| Entwicklungsdaten | Nach der Migration stimmten alle zuvor vorhandenen Werte mit der Sicherung überein. Leere Altangaben wurden als ungeprüft eingestuft, vorhandene Hinweise blieben wirksam. |
+| Manueller Browsertest · Produktbearbeitung | Der Verkaufspreis wurde auf 9,90 €, der Mindestbestand auf 15 Stück und der Allergenhinweis auf „Linalool, Limonene“ geändert. Nach dem Speichern wurden die neuen Werte in der Produktübersicht angezeigt. |
+| Manueller Browsertest · Website-Bestellung | Die Website-Bestellseite zeigte anschließend den aktualisierten Verkaufspreis von 9,90 € und den Allergenhinweis „Linalool, Limonene“. |
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |
 |---|---|
 | F-002, F-003, F-006 | Was geschieht nach Ablauf der 48-stündigen Zahlungsfrist? Wie werden Stornierungen, Rücksendungen nach Versand und Erstattungen abgewickelt? |
 | F-003, F-007 | Wie werden Instagram-DMs und E-Mails technisch eingebunden? Wann werden E-Mail-Bestellungen verbindlich, und wie wird der Messebestand unmittelbar aktualisiert? |
-| F-001, F-002, F-003 | Wie werden mehrere relevante Allergene je Produkt und die zugehörigen Bestätigungen dokumentiert? |
+| F-001, F-002, F-003 | Wer prüft Allergenangaben, wie wird die Prüfung dokumentiert und soll sie dauerhaft Voraussetzung für die verbindliche Bestellung sein? Wie werden mehrere relevante Allergene je Produkt und die zugehörigen Bestätigungen dokumentiert? Wie werden Kundinnen informiert, wenn ein korrigierter Hinweis eine bereits bestätigte Bestellung betrifft? |
 | F-001, F-004 | Wie werden Produktionsmengen und voraussichtliche Fertigstellungstermine für Nachproduktionen verwaltet? |
-| F-005 | Wie werden Kündigungsfristen für Wiederverkäufervereinbarungen gespeichert und überwacht? Welches Zahlungsziel gilt ohne anwendbare B2B-Vereinbarung? Wie bestätigen Wiederverkäufer ihre Identität vor einer öffentlichen Website-Nutzung? |
+| F-005 | Soll bei Instagram dauerhaft der Kundentyp zum Zeitpunkt der Anfrageerfassung gelten? Wie werden Kündigungsfristen für Wiederverkäufervereinbarungen gespeichert und überwacht? Welches Zahlungsziel gilt ohne anwendbare B2B-Vereinbarung? Wie bestätigen Wiederverkäufer ihre Identität vor einer öffentlichen Website-Nutzung? |
 | F-008, F-009 | Werden Treue- und Restpostenrabatt kombiniert? Wo wird der Treuerabatt angewendet, ab welchem Zeitpunkt beginnt der 24-stündige Vorabzugang und wie wird er freigeschaltet? Wie erhalten Stammkundinnen in Version 1 vorrangig Informationen über Restposten? |
 | F-010 bis F-014 | Welche Verkaufsdaten fließen in Vorschläge für Mindestbestände, Rabatte und Aktionen ein? Welche Kontaktmöglichkeiten und Vorlagen braucht Nina bei abgelaufenen Links? Wann und über welchen Kanal gehen automatische Benachrichtigungen raus? Welche Fragen sollen die Auswertungen zum Kundenverhalten beantworten? |

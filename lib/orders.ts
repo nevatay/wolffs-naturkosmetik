@@ -7,12 +7,29 @@ export type CheckoutState = FormState & {
   order?: {
     id: number;
     paymentDueAt: string | null;
-    positions: { name: string; quantity: number; openQuantity: number; deliveredQuantity: number; unitPriceCents: number }[];
+    positions: { name: string; quantity: number; openQuantity: number; deliveredQuantity: number; unitPriceCents: number; confirmedAllergenInfo: string | null }[];
   };
 };
 
 export function allergenVersion(text: string) {
   return createHash("sha256").update(text).digest("hex");
+}
+
+type ProductAllergens = { allergenInfo: string; allergenStatus: string };
+
+export function allergenRevision(product: ProductAllergens) {
+  return allergenVersion(JSON.stringify([product.allergenStatus, product.allergenInfo]));
+}
+
+export function checkoutRevision(product: ProductAllergens & { priceCents: number }) {
+  return allergenVersion(JSON.stringify([product.priceCents, allergenRevision(product)]));
+}
+
+export function validateAllergens(product: ProductAllergens & { id: number }, data: FormData) {
+  if (product.allergenStatus === "UNREVIEWED") return "Die Allergenangaben für dieses Produkt sind noch ungeprüft.";
+  if (product.allergenStatus === "NOTICE" && data.get(`allergen-${product.id}`) !== allergenVersion(product.allergenInfo)) {
+    return "Bitte bestätige den aktuellen Allergenhinweis.";
+  }
 }
 
 export function readQuantities(data: FormData, errors: Record<string, string>) {
@@ -83,10 +100,12 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData, clock
           throw new CheckoutValidation({ products: "Ein ausgewähltes Produkt ist nicht mehr verfügbar." });
         }
 
-        for (const { id, allergenInfo } of products) {
-          if (allergenInfo && data.get(`allergen-${id}`) !== allergenVersion(allergenInfo)) {
-            errors[`allergen-${id}`] = "Bitte bestätige den aktuellen Allergenhinweis.";
+        for (const product of products) {
+          if (data.get(`offer-${product.id}`) !== checkoutRevision(product)) {
+            errors.form = "Preis oder Allergenangaben wurden aktualisiert. Prüfe die Angaben und schicke die Bestellung erneut ab.";
           }
+          const error = validateAllergens(product, data);
+          if (error) errors[`allergen-${product.id}`] = error;
         }
         if (Object.keys(errors).length) throw new CheckoutValidation(errors);
 
@@ -121,10 +140,10 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData, clock
         order: {
           id: order.id,
           paymentDueAt: order.paymentDueAt?.toISOString() ?? null,
-          positions: order.positions.map(({ id, productId, product, quantity, openQuantity, deliveredQuantity, unitPriceCents }) => {
+          positions: order.positions.map(({ id, productId, product, quantity, openQuantity, deliveredQuantity, unitPriceCents, confirmedAllergenInfo }) => {
             const reserved = stock.get(productId)?.reservations.get(id);
             return {
-              name: product.name, quantity, deliveredQuantity, unitPriceCents,
+              name: product.name, quantity, deliveredQuantity, unitPriceCents, confirmedAllergenInfo,
               openQuantity: reserved === undefined ? openQuantity : quantity - deliveredQuantity - reserved,
             };
           }),

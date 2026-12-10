@@ -25,8 +25,19 @@ export function calendarDate(value: string) {
 }
 
 export async function createProduct(db: PrismaClient, data: FormData): Promise<FormState> {
+  return saveProductData(db, data);
+}
+
+export async function updateProduct(db: PrismaClient, data: FormData): Promise<FormState> {
+  const id = integer(field(data, "productId"));
+  if (!id) return { errors: { form: "Dieses Produkt wurde nicht gefunden." } };
+  return saveProductData(db, data, id);
+}
+
+async function saveProductData(db: PrismaClient, data: FormData, id?: number): Promise<FormState> {
   const name = field(data, "name");
   const allergenInfo = field(data, "allergenInfo");
+  const allergenStatus = field(data, "allergenStatus");
   const price = field(data, "price");
   const [euros, cents = ""] = price.split(/[,.]/);
   const priceCents = /^\d+(?:[,.]\d{1,2})?$/.test(price)
@@ -38,11 +49,48 @@ export async function createProduct(db: PrismaClient, data: FormData): Promise<F
   if (!name) errors.name = "Bitte gib einen Produktnamen ein.";
   if (priceCents === undefined) errors.price = "Bitte gib einen gültigen Preis in Euro ein.";
   if (minimumStock === undefined) errors.minimumStock = "Bitte gib eine ganze Zahl ab 0 ein.";
+  if (allergenStatus !== "UNREVIEWED" && allergenStatus !== "NONE" && allergenStatus !== "NOTICE") {
+    errors.allergenStatus = "Bitte gib den Prüfstatus an.";
+    return { errors };
+  }
+  if (allergenStatus === "NOTICE" && !allergenInfo) errors.allergenInfo = "Bitte gib den Allergenhinweis ein.";
+  if (allergenStatus !== "NOTICE" && allergenInfo) errors.allergenInfo = "Leere den Hinweis oder wähle „Geprüft – mit Allergenhinweis“.";
 
-  if (!name || priceCents === undefined || minimumStock === undefined) return { errors };
+  if (Object.keys(errors).length || priceCents === undefined || minimumStock === undefined) return { errors };
 
-  await db.product.create({ data: { name, priceCents, allergenInfo, minimumStock } });
-  return { message: "Produkt angelegt." };
+  const product = { name, priceCents, allergenInfo, allergenStatus, minimumStock } as const;
+  if (!id) {
+    await db.product.create({ data: product });
+    return { message: "Produkt angelegt." };
+  }
+
+  const requiresRemovalConfirmation = !allergenInfo && data.get("confirmAllergenRemoval") !== "yes";
+  return db.$transaction(async (tx): Promise<FormState> => {
+    const [updated] = await tx.product.updateManyAndReturn({
+      where: {
+        id,
+        ...(requiresRemovalConfirmation ? { allergenInfo: "" } : {}),
+        NOT: product,
+      },
+      data: product,
+    });
+    const saved = updated ?? await tx.product.findUnique({ where: { id } });
+    if (!saved) return { errors: { form: "Dieses Produkt wurde nicht gefunden." } };
+    if (!updated && requiresRemovalConfirmation && saved.allergenInfo) {
+      return { errors: { confirmAllergenRemoval: "Bitte bestätige das Entfernen des vorhandenen Hinweises." } };
+    }
+
+    return {
+      message: updated ? "Produkt gespeichert." : "Keine Änderungen vorhanden.",
+      values: {
+        name: saved.name,
+        price: (saved.priceCents / 100).toFixed(2).replace(".", ","),
+        minimumStock: String(saved.minimumStock),
+        allergenStatus: saved.allergenStatus,
+        allergenInfo: saved.allergenInfo,
+      },
+    };
+  });
 }
 
 const berlinDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });

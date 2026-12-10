@@ -12,9 +12,16 @@ model Product {
   name         String
   priceCents   Int
   allergenInfo String
+  allergenStatus AllergenStatus @default(UNREVIEWED)
   minimumStock Int
   batches      Batch[]
   positions    OrderPosition[]
+}
+
+enum AllergenStatus {
+  UNREVIEWED
+  NONE
+  NOTICE
 }
 
 model Batch {
@@ -85,6 +92,7 @@ model Order {
   confirmedAt           DateTime?
   confirmationHash      String?         @unique
   confirmationExpiresAt DateTime?
+  instagramCustomerType CustomerType?
   paymentDueAt          DateTime?
   resellerAgreementId   Int?
   resellerAgreement     ResellerAgreement? @relation(fields: [resellerAgreementId], references: [id], onDelete: Restrict)

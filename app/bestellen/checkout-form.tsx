@@ -9,7 +9,9 @@ type Product = {
   name: string;
   priceCents: number;
   allergenInfo: string;
+  allergenStatus: string;
   allergenVersion: string;
+  offerRevision: string;
 };
 
 const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
@@ -38,7 +40,7 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
             <tbody>
               {order.positions.map((line, index) => (
                 <tr key={index}>
-                  <th scope="row">{line.name}</th>
+                  <th scope="row">{line.name}{line.confirmedAllergenInfo && <p className="muted whitespace-normal">{line.confirmedAllergenInfo}</p>}</th>
                   <td>{currency.format(line.unitPriceCents / 100)}</td>
                   <td>{line.quantity}</td>
                   <td>{line.quantity - line.openQuantity - line.deliveredQuantity}</td>
@@ -76,6 +78,7 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
           const needsConfirmation = Number(selectedQuantity) > 0;
           return (
             <div className="checkout-product" key={product.id}>
+              <input type="hidden" name={`offer-${product.id}`} value={product.offerRevision} />
               <div className="stock-heading">
                 <div>
                   <h3>{product.name}</h3>
@@ -89,7 +92,7 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
                   )}
                 </Field>
               </div>
-              {product.allergenInfo && (
+              {product.allergenStatus === "NOTICE" ? (
                 <div className="allergens">
                   <p id={`${allergenKey}-info`}><strong>Allergen-Information</strong> {product.allergenInfo}</p>
                   <label className="checkout-checkbox" key={product.allergenVersion}>
@@ -99,9 +102,11 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
                       aria-describedby={`${allergenKey}-info${state.errors?.[allergenKey] ? ` ${allergenKey}-error` : ""}`} />
                     Ich bestätige diesen Allergenhinweis.{needsConfirmation && " *"}
                   </label>
-                  {state.errors?.[allergenKey] && <p className="error" id={`${allergenKey}-error`} role="alert">{state.errors[allergenKey]}</p>}
                 </div>
-              )}
+              ) : <p className="muted">
+                {product.allergenStatus === "NONE" ? "Geprüft – keine relevanten Allergene" : "Allergenangaben ungeprüft. Derzeit nicht bestellbar."}
+              </p>}
+              {state.errors?.[allergenKey] && <p className="error" id={`${allergenKey}-error`} role="alert">{state.errors[allergenKey]}</p>}
             </div>
           );
         })}

@@ -1,15 +1,14 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client";
 import { field, getInventory, integer, type FormState } from "./inventory";
-import { allergenVersion, readQuantities, remainingQuantity } from "./orders";
+import { allergenRevision, readQuantities, remainingQuantity, validateAllergens } from "./orders";
 import { applicableAgreement, paymentDeadline, positionPrice } from "./reseller";
 
 const hour = 60 * 60 * 1000;
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const validToken = (token: string) => /^[\w-]{43}$/.test(token);
 const orderDetails = {
-  customer: { select: { type: true } },
-  positions: { include: { product: { select: { id: true, name: true, allergenInfo: true } } } },
+  positions: { include: { product: { select: { id: true, name: true, allergenInfo: true, allergenStatus: true } } } },
 } as const;
 
 export async function saveCustomer(db: PrismaClient, data: FormData): Promise<FormState> {
@@ -68,6 +67,7 @@ export async function createInstagramOrder(db: PrismaClient, data: FormData, clo
       data: {
         requestId: randomUUID(), customerId, orderedAt, channel: "INSTAGRAM", status: "PENDING",
         confirmationHash: hash(token), confirmationExpiresAt: expiresAt,
+        instagramCustomerType: customer.type,
         resellerAgreementId: agreement?.id, resellerPaymentDays: agreement?.paymentDays,
         positions: { create: products.map(({ id, priceCents }) => {
           const quantity = quantities.get(id)!;
@@ -108,13 +108,15 @@ export async function confirmInstagramOrder(
       const confirmedAt = clock();
       if (!order || linkExpired(order.confirmationExpiresAt, confirmedAt)) return { errors: invalid };
       if (order.status === "CONFIRMED") return { message: "Bestellung bestätigt." };
+      if (!order.instagramCustomerType) throw new Error("Kundentyp der Instagram-Anfrage fehlt.");
 
       const errors: Record<string, string> = {};
       for (const { product } of order.positions) {
-        const key = `allergen-${product.id}`;
-        if (product.allergenInfo && data.get(key) !== allergenVersion(product.allergenInfo)) {
-          errors[key] = "Bitte bestätige den aktuellen Allergenhinweis.";
+        if (data.get(`allergen-revision-${product.id}`) !== allergenRevision(product)) {
+          errors.form = "Die Allergenangaben wurden aktualisiert. Prüfe sie und bestätige die Bestellung erneut.";
         }
+        const error = validateAllergens(product, data);
+        if (error) errors[`allergen-${product.id}`] = error;
       }
       if (Object.keys(errors).length) throw new ConfirmationError(errors);
 
@@ -124,7 +126,7 @@ export async function confirmInstagramOrder(
         where: { id: order.id },
         data: {
           status: "CONFIRMED", confirmedAt,
-          paymentDueAt: paymentDeadline(confirmedAt, order.customer.type, order.resellerPaymentDays),
+          paymentDueAt: paymentDeadline(confirmedAt, order.instagramCustomerType, order.resellerPaymentDays),
           positions: { update: order.positions.map(({ id, product, quantity }) => ({
             where: { id },
             data: {

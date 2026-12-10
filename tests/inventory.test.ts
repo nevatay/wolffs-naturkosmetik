@@ -31,7 +31,7 @@ function form(fields: Record<string, string>) {
 
 async function product(name: string) {
   const result = await createProduct(db, form({
-    name, price: "12,90", minimumStock: "8", allergenInfo: "Duftstoff A, Duftstoff B",
+    name, price: "12,90", minimumStock: "8", allergenInfo: "Duftstoff A, Duftstoff B", allergenStatus: "NOTICE",
   }));
   assert.equal(result.errors, undefined);
   return db.product.findFirstOrThrow({ where: { name } });

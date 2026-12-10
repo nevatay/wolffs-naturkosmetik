@@ -8,9 +8,9 @@ import { after, before, test } from "node:test";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client";
 import { bookDelivery } from "../lib/deliveries";
-import { bookBatch, getInventory } from "../lib/inventory";
-import { confirmInstagramOrder, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
-import { allergenVersion, submitWebsiteOrder } from "../lib/orders";
+import { bookBatch, getInventory, updateProduct } from "../lib/inventory";
+import { confirmInstagramOrder as submitInstagramConfirmation, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
+import { allergenRevision, allergenVersion, checkoutRevision, submitWebsiteOrder } from "../lib/orders";
 import { saveAgreement } from "../lib/reseller";
 
 const directory = mkdtempSync(join(tmpdir(), "wolffs-orders-"));
@@ -34,17 +34,24 @@ function form(fields: Record<string, string>) {
   return data;
 }
 
+const offers = new Map<number, string>();
+
 function checkout(items: [number, number][], overrides: Record<string, string> = {}) {
   const requestId = randomUUID();
   return form({
     requestId, name: "Testkundin", email: `${requestId}@example.test`,
-    ...Object.fromEntries(items.map(([id, quantity]) => [`quantity-${id}`, String(quantity)])),
+    ...Object.fromEntries(items.flatMap(([id, quantity]) => [
+      [`quantity-${id}`, String(quantity)], [`offer-${id}`, offers.get(id) ?? ""],
+    ])),
     ...overrides,
   });
 }
 
 async function product(name: string, stock: number, allergenInfo = "") {
-  const item = await db.product.create({ data: { name, priceCents: 1290, minimumStock: 2, allergenInfo } });
+  const item = await db.product.create({ data: {
+    name, priceCents: 1290, minimumStock: 2, allergenInfo, allergenStatus: allergenInfo ? "NOTICE" : "NONE",
+  } });
+  offers.set(item.id, checkoutRevision(item));
   if (stock) {
     const result = await bookBatch(db, form({
       productId: String(item.id), producedQuantity: String(stock),
@@ -53,6 +60,18 @@ async function product(name: string, stock: number, allergenInfo = "") {
     assert.equal(result.errors, undefined);
   }
   return item;
+}
+
+async function instagramForm(token: string, data = new FormData()) {
+  const order = await findInstagramOrder(db, token);
+  for (const { product } of order?.positions ?? []) {
+    data.set(`allergen-revision-${product.id}`, allergenRevision(product));
+  }
+  return data;
+}
+
+async function confirmInstagramOrder(database: PrismaClient, token: string, data: FormData, clock?: () => Date) {
+  return submitInstagramConfirmation(database, token, await instagramForm(token, data), clock);
 }
 
 test("BR-01: erforderliche Allergenhinweise müssen in der aktuellen Fassung bestätigt sein", async () => {
@@ -95,7 +114,8 @@ test("BR-01: Abschicken bestätigt Website-Bestellung und startet die Zahlungsfr
   assert.equal(order.positions[0].priceType, "B2C");
   assert.equal(order.positions[0].confirmedAllergenInfo, null);
 
-  await db.product.update({ where: { id: item.id }, data: { priceCents: 1790 } });
+  const repriced = await db.product.update({ where: { id: item.id }, data: { priceCents: 1790 } });
+  offers.set(item.id, checkoutRevision(repriced));
   assert.deepEqual((await submitWebsiteOrder(db, data)).order, result.order);
   assert.equal((await getInventory(db, [item.id]))[0].availableStock, 3);
 
@@ -196,7 +216,8 @@ test("BR-01 und BR-02: Instagram reserviert erst nach ausdrücklicher Bestätigu
   const key = `allergen-${item.id}`;
   assert.ok((await confirmInstagramOrder(db, token, form({}))).errors?.[key]);
   const stale = form({ [key]: allergenVersion("Duftstoff") });
-  await db.product.update({ where: { id: item.id }, data: { allergenInfo: "Duftstoff und Mandelöl" } });
+  const updated = await db.product.update({ where: { id: item.id }, data: { allergenInfo: "Duftstoff und Mandelöl" } });
+  offers.set(item.id, checkoutRevision(updated));
   assert.ok((await confirmInstagramOrder(db, token, stale)).errors?.[key]);
   assert.equal((await findInstagramOrder(db, token))?.status, "PENDING");
 
@@ -218,6 +239,49 @@ test("BR-01 und BR-02: Instagram reserviert erst nach ausdrücklicher Bestätigu
   assert.equal(inventory.availableStock, 0);
   assert.equal(inventory.reservedStock, 5);
   assert.equal(inventory.openDemand, 2);
+});
+
+test("BR-01 und BR-04: Instagram behält Kundentyp, Preisart und Zahlungsziel der Anfrage", async () => {
+  const item = await product("Kundentypwechsel", 10);
+  const requestedAt = new Date("2026-12-10T12:00:00Z");
+  const confirmedAt = new Date("2026-12-10T13:00:00Z");
+  const cases = [
+    { original: "PRIVATE", updated: "RESELLER", days: 2, b2b: false },
+    { original: "RESELLER", updated: "PRIVATE", days: null, b2b: false },
+    { original: "RESELLER", updated: "PRIVATE", days: 14, b2b: true },
+  ] as const;
+
+  for (const { original, updated, days, b2b } of cases) {
+    const customer = await db.customer.create({
+      data: { name: "Testkonto", email: `${randomUUID()}@example.test`, type: original },
+    });
+    if (b2b) {
+      assert.ok((await saveAgreement(db, form({
+        customerId: String(customer.id), minimumQuantity: "1", discount: "10",
+        paymentDays: "14", validFrom: "2026-12-10",
+      }))).message);
+    }
+
+    const request = await createInstagramOrder(db, form({
+      customerId: String(customer.id), [`quantity-${item.id}`]: "1",
+    }), () => requestedAt);
+    assert.ok(request.token);
+    const pending = await findInstagramOrder(db, request.token);
+    assert.ok(pending);
+    assert.equal(pending.instagramCustomerType, original);
+    assert.equal(pending.paymentDueAt, null);
+
+    await db.customer.update({ where: { id: customer.id }, data: { type: updated } });
+    assert.ok((await confirmInstagramOrder(db, request.token, form({}), () => confirmedAt)).message);
+    const order = await findInstagramOrder(db, request.token);
+    assert.ok(order);
+    assert.equal(order.status, "CONFIRMED");
+    assert.equal(order.instagramCustomerType, original);
+    assert.deepEqual(order.paymentDueAt, days === null ? null : new Date(confirmedAt.getTime() + days * 86_400_000));
+    assert.equal(order.positions[0].priceType, b2b ? "B2B" : "B2C");
+    assert.equal(order.positions[0].unitPriceCents, b2b ? 1161 : 1290);
+    assert.equal(order.resellerAgreementId, pending.resellerAgreementId);
+  }
 });
 
 test("BR-01: an der 24-Stunden-Grenze läuft der Instagram-Link ab und der Bestand bleibt frei", async () => {
@@ -506,4 +570,126 @@ test("BR-04: Vereinbarungen prüfen Zeitraum, Eingaben, Kundentyp und eindeutige
   const agreements = await db.resellerAgreement.findMany({ where: { customerId: customer.id } });
   assert.equal(agreements.length, 1);
   assert.equal(agreements[0].discountBps, 225);
+});
+
+test("Produktbearbeitung erhält bestätigte Preise, Allergenhinweise und Chargen", async () => {
+  const item = await product("Alte Bezeichnung", 10, "Hinweis A");
+  const original = await submitWebsiteOrder(db, checkout([[item.id, 12]], {
+    [`allergen-${item.id}`]: allergenVersion("Hinweis A"),
+  }));
+  assert.ok(original.order);
+  const oldPosition = await db.orderPosition.findFirstOrThrow({ where: { orderId: original.order.id } });
+  assert.equal(oldPosition.openQuantity, 2);
+  const websiteOrder = await db.order.findUniqueOrThrow({ where: { id: original.order.id } });
+  const request = await createInstagramOrder(db, form({
+    customerId: String(websiteOrder.customerId), [`quantity-${item.id}`]: "1",
+  }));
+  assert.ok(request.token);
+  assert.ok((await confirmInstagramOrder(db, request.token, form({
+    [`allergen-${item.id}`]: allergenVersion("Hinweis A"),
+  }))).message);
+  const instagramOrder = await findInstagramOrder(db, request.token);
+  assert.ok(instagramOrder);
+  const instagramPosition = await db.orderPosition.findFirstOrThrow({ where: { orderId: instagramOrder.id } });
+
+  const changes = {
+    productId: String(item.id), name: "Neue Bezeichnung", price: "15,50", minimumStock: "4",
+    allergenStatus: "NOTICE", allergenInfo: "Hinweis B",
+  };
+  assert.ok((await updateProduct(db, form({ ...changes, price: "-1" }))).errors?.price);
+  assert.ok((await updateProduct(db, form(changes))).message);
+  const [inventory] = await getInventory(db, [item.id]);
+  assert.equal(inventory.name, "Neue Bezeichnung");
+  assert.equal(inventory.priceCents, 1550);
+  assert.equal(inventory.minimumStock, 4);
+  assert.equal(inventory.allergenInfo, "Hinweis B");
+  assert.equal(inventory.batches[0].producedQuantity, 10);
+  assert.deepEqual(await db.orderPosition.findUnique({ where: { id: oldPosition.id } }), oldPosition);
+  assert.deepEqual(await db.orderPosition.findUnique({ where: { id: instagramPosition.id } }), instagramPosition);
+
+  const unchanged = await updateProduct(db, form({ ...changes, price: "15.50" }));
+  assert.equal(unchanged.message, "Keine Änderungen vorhanden.");
+  assert.deepEqual(unchanged.values, {
+    name: "Neue Bezeichnung", price: "15,50", minimumStock: "4", allergenStatus: "NOTICE", allergenInfo: "Hinweis B",
+  });
+});
+
+test("Website verlangt aktuelle Preise und Allergenangaben vor der verbindlichen Bestellung", async () => {
+  const item = await product("Web-Prüfung", 10);
+  const key = `allergen-${item.id}`;
+  const offer = `offer-${item.id}`;
+  const data = checkout([[item.id, 2]]);
+  const fields = { productId: String(item.id), name: item.name, minimumStock: "2" };
+  const update = async (allergenStatus: string, allergenInfo: string, price = "12,90") => {
+    const result = await updateProduct(db, form({ ...fields, price, allergenStatus, allergenInfo, confirmAllergenRemoval: "yes" }));
+    assert.ok(result.message);
+    return db.product.findUniqueOrThrow({ where: { id: item.id } });
+  };
+
+  const added = await update("NOTICE", "Hinweis A");
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.form);
+  data.set(offer, checkoutRevision(added));
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.[key]);
+  data.set(key, allergenVersion("Hinweis A"));
+
+  const changed = await update("NOTICE", "Hinweis B");
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.form);
+  data.set(offer, checkoutRevision(changed));
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.[key]);
+  data.set(key, allergenVersion("Hinweis B"));
+
+  const repriced = await update("NOTICE", "Hinweis B", "14,50");
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.form);
+  data.set(offer, checkoutRevision(repriced));
+  const unconfirmedRemoval = await updateProduct(db, form({ ...fields, price: "14,50", allergenStatus: "NONE", allergenInfo: "" }));
+  assert.ok(unconfirmedRemoval.errors?.confirmAllergenRemoval);
+  assert.deepEqual(await db.product.findUnique({ where: { id: item.id } }), repriced);
+
+  const unreviewed = await update("UNREVIEWED", "", "14,50");
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.form);
+  data.set(offer, checkoutRevision(unreviewed));
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.[key]);
+
+  const reviewed = await update("NONE", "", "14,50");
+  assert.ok((await submitWebsiteOrder(db, data)).errors?.form);
+  assert.equal((await getInventory(db, [item.id]))[0].reservedStock, 0);
+  data.set(offer, checkoutRevision(reviewed));
+  data.delete(key);
+  const result = await submitWebsiteOrder(db, data);
+  assert.equal(result.order?.positions[0].quantity, 2);
+  assert.equal(result.order?.positions[0].unitPriceCents, 1450);
+  assert.equal(result.order?.positions[0].confirmedAllergenInfo, null);
+});
+
+test("Offene Instagram-Anfragen verlangen aktuelle Allergenangaben und behalten ihren Preis", async () => {
+  const item = await product("Instagram-Prüfung", 10);
+  const customer = await db.customer.create({ data: { name: "Testkonto", email: `${randomUUID()}@example.test` } });
+  const request = await createInstagramOrder(db, form({ customerId: String(customer.id), [`quantity-${item.id}`]: "2" }));
+  assert.ok(request.token);
+  const token = request.token;
+  const key = `allergen-${item.id}`;
+  const fields = { productId: String(item.id), name: item.name, price: "16,80", minimumStock: "2" };
+  const update = async (allergenStatus: string, allergenInfo: string) => {
+    assert.ok((await updateProduct(db, form({ ...fields, allergenStatus, allergenInfo, confirmAllergenRemoval: "yes" }))).message);
+  };
+
+  const before = await instagramForm(token);
+  await update("NOTICE", "Hinweis A");
+  assert.ok((await submitInstagramConfirmation(db, token, before)).errors?.form);
+  const oldNotice = await instagramForm(token, form({ [key]: allergenVersion("Hinweis A") }));
+  await update("NOTICE", "Hinweis B");
+  assert.ok((await submitInstagramConfirmation(db, token, oldNotice)).errors?.form);
+  assert.ok((await submitInstagramConfirmation(db, token, await instagramForm(token))).errors?.[key]);
+
+  const reviewedNotice = await instagramForm(token, form({ [key]: allergenVersion("Hinweis B") }));
+  await update("NONE", "");
+  assert.ok((await submitInstagramConfirmation(db, token, reviewedNotice)).errors?.form);
+  await update("UNREVIEWED", "");
+  assert.ok((await submitInstagramConfirmation(db, token, await instagramForm(token))).errors?.[key]);
+  assert.equal((await getInventory(db, [item.id]))[0].reservedStock, 0);
+  await update("NONE", "");
+  assert.ok((await submitInstagramConfirmation(db, token, await instagramForm(token))).message);
+  const confirmed = await findInstagramOrder(db, token);
+  assert.equal(confirmed?.positions[0].unitPriceCents, 1290);
+  assert.equal(confirmed?.positions[0].confirmedAllergenInfo, null);
 });

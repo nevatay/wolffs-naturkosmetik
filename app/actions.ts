@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { bookBatch, createProduct, type FormState } from "@/lib/inventory";
+import { bookBatch, createProduct, updateProduct, type FormState } from "@/lib/inventory";
 
 async function save(operation: typeof createProduct, data: FormData): Promise<FormState> {
   try {
@@ -21,6 +21,10 @@ async function save(operation: typeof createProduct, data: FormData): Promise<Fo
 
 export async function saveProduct(_state: FormState, data: FormData) {
   return save(createProduct, data);
+}
+
+export async function saveProductChanges(_state: FormState, data: FormData) {
+  return save(updateProduct, data);
 }
 
 export async function saveBatch(_state: FormState, data: FormData) {

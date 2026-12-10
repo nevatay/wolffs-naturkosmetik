@@ -48,6 +48,13 @@ export default async function Home() {
                 </div>
               </div>
               {product.allergenInfo && <p className="allergens"><strong>Allergen-Information</strong> {product.allergenInfo}</p>}
+              {product.allergenStatus !== "NOTICE" && <p className="muted mt-2">
+                {product.allergenStatus === "NONE" ? "Geprüft – keine relevanten Allergene" : "Allergenangaben ungeprüft"}
+              </p>}
+              <details className="mt-4">
+                <summary className="cursor-pointer text-[var(--green)] underline">Produkt bearbeiten</summary>
+                <ProductForm product={product} />
+              </details>
               {product.batches.length ? (
                 <div className="table-scroll">
                   <table aria-label={`Chargen für ${product.name}`}>
