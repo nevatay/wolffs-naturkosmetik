@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client";
 import { field, getInventory, integer, type FormState } from "./inventory";
+import { applicableAgreement, paymentDeadline, positionPrice } from "./reseller";
 
 export type CheckoutState = FormState & {
   order?: {
@@ -43,7 +44,7 @@ class CheckoutValidation extends Error {
   }
 }
 
-export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Promise<CheckoutState> {
+export async function submitWebsiteOrder(db: PrismaClient, data: FormData, clock = () => new Date()): Promise<CheckoutState> {
   const name = field(data, "name");
   const email = field(data, "email").toLowerCase();
   const requestId = field(data, "requestId");
@@ -73,7 +74,7 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Prom
         throw new CheckoutValidation({ form: "Bitte lade die Bestellseite neu." });
       }
 
-      const now = new Date();
+      const now = clock();
       const productIds = order ? order.positions.map((line) => line.productId) : [...quantities.keys()];
       const products = await getInventory(tx, productIds, now);
       const stock = new Map(products.map((product) => [product.id, product]));
@@ -90,21 +91,22 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData): Prom
         if (Object.keys(errors).length) throw new CheckoutValidation(errors);
 
         const confirmedAt = now;
+        const agreement = await applicableAgreement(tx, customer, quantities, now);
+        const resellerPaymentDays = agreement?.paymentDays ?? null;
         order = await tx.order.create({
           data: {
             requestId, customerId: customer.id, orderedAt: confirmedAt, channel: "WEBSITE",
             status: "CONFIRMED", confirmedAt,
-            paymentDueAt: customer.type === "PRIVATE"
-              ? new Date(confirmedAt.getTime() + 48 * 60 * 60 * 1000)
-              : null,
+            resellerAgreementId: agreement?.id,
+            resellerPaymentDays,
+            paymentDueAt: paymentDeadline(confirmedAt, customer.type, resellerPaymentDays),
             positions: {
               create: products.map((product) => {
                 const quantity = quantities.get(product.id)!;
                 return {
                   productId: product.id,
                   quantity,
-                  unitPriceCents: product.priceCents,
-                  priceType: "B2C",
+                  ...positionPrice(product.priceCents, agreement),
                   openQuantity: remainingQuantity(quantity, product.availableStock),
                   confirmedAllergenInfo: product.allergenInfo || null,
                 };

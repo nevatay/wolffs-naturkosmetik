@@ -16,7 +16,7 @@ export function integer(value: string) {
   return /^\d+$/.test(value) && number <= 2_147_483_647 ? number : undefined;
 }
 
-function calendarDate(value: string) {
+export function calendarDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
   const date = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
@@ -46,6 +46,10 @@ export async function createProduct(db: PrismaClient, data: FormData): Promise<F
 }
 
 const berlinDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
+
+export function berlinCalendarDate(now: Date) {
+  return calendarDate(berlinDate.format(now))!;
+}
 
 export async function bookBatch(db: PrismaClient, data: FormData): Promise<FormState> {
   const productId = integer(field(data, "productId"));
@@ -82,7 +86,7 @@ export function reservedQuantity(position: { quantity: number; openQuantity: num
 }
 
 export async function getInventory(db: Pick<PrismaClient, "product">, productIds?: number[], now = new Date()) {
-  const cutoff = calendarDate(berlinDate.format(now))!;
+  const cutoff = berlinCalendarDate(now);
   const products = await db.product.findMany({
     where: productIds ? { id: { in: productIds } } : undefined,
     orderBy: [{ name: "asc" }, { id: "asc" }],

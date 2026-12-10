@@ -37,6 +37,7 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ t
         {confirmed && order.paymentDueAt && (
           <p>Bitte bezahle bis zum <time dateTime={order.paymentDueAt.toISOString()}>{date.format(order.paymentDueAt)} Uhr</time>.</p>
         )}
+        {!confirmed && order.resellerPaymentDays !== null && <p>Zahlungsziel ab Bestätigung: {order.resellerPaymentDays} Tage.</p>}
         <div className="table-scroll">
           <table>
             <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th>{confirmed && <><th>Reserviert</th>{hasDeliveries && <th>Geliefert</th>}<th>Offen</th></>}</tr></thead>

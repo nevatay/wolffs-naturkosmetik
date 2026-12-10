@@ -79,7 +79,7 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
               <div className="stock-heading">
                 <div>
                   <h3>{product.name}</h3>
-                  <p className="muted">{currency.format(product.priceCents / 100)} pro Stück</p>
+                  <p className="muted">Regulär {currency.format(product.priceCents / 100)} pro Stück</p>
                 </div>
                 <Field name={quantityKey} label="Stückzahl" required={false} error={state.errors?.[quantityKey]}>
                   {(props) => (

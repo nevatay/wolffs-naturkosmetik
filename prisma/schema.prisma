@@ -47,6 +47,7 @@ enum OrderStatus {
 
 enum PriceType {
   B2C
+  B2B
 }
 
 model Customer {
@@ -56,6 +57,21 @@ model Customer {
   type          CustomerType @default(PRIVATE)
   contactHandle String?
   orders        Order[]
+  agreements    ResellerAgreement[]
+}
+
+model ResellerAgreement {
+  id              Int      @id @default(autoincrement())
+  customerId      Int
+  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  minimumQuantity Int
+  discountBps     Int
+  paymentDays     Int
+  validFrom       DateTime
+  validThrough    DateTime?
+  orders          Order[]
+
+  @@unique([customerId, validFrom])
 }
 
 model Order {
@@ -70,6 +86,9 @@ model Order {
   confirmationHash      String?         @unique
   confirmationExpiresAt DateTime?
   paymentDueAt          DateTime?
+  resellerAgreementId   Int?
+  resellerAgreement     ResellerAgreement? @relation(fields: [resellerAgreementId], references: [id], onDelete: Restrict)
+  resellerPaymentDays   Int?
   positions             OrderPosition[]
   deliveries            Delivery[]
 

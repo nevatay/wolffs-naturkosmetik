@@ -11,6 +11,7 @@ import { bookDelivery } from "../lib/deliveries";
 import { bookBatch, getInventory } from "../lib/inventory";
 import { confirmInstagramOrder, createInstagramOrder, findInstagramOrder, saveCustomer } from "../lib/instagram";
 import { allergenVersion, submitWebsiteOrder } from "../lib/orders";
+import { saveAgreement } from "../lib/reseller";
 
 const directory = mkdtempSync(join(tmpdir(), "wolffs-orders-"));
 const url = "file:" + join(directory, "test.db");
@@ -409,4 +410,100 @@ test("BR-02: Website und Instagram reservieren keine abgelaufenen Chargen", asyn
   const [stock] = await getInventory(db, [item.id]);
   assert.deepEqual([stock.availableStock, stock.reservedStock, stock.openDemand], [0, 0, 3]);
   assert.equal(stock.batches[0].availableQuantity, 10);
+});
+
+test("BR-04: Grüne Ecke wechselt von 30 auf 14 Tage und erhält zwei Prozentpunkte mehr Rabatt", async () => {
+  const customer = await db.customer.create({
+    data: { name: "Grüne Ecke", email: `${randomUUID()}@example.test`, type: "RESELLER" },
+  });
+  const first = await product("B2B Seife", 50);
+  const second = await product("B2B Creme", 50);
+  const customerId = String(customer.id);
+  const oldTerms = { customerId, minimumQuantity: "6", discount: "10", paymentDays: "30", validFrom: "2026-10-01" };
+  const newTerms = { ...oldTerms, discount: "12", paymentDays: "14", validFrom: "2026-12-10", validThrough: "2026-12-20" };
+  assert.ok((await saveAgreement(db, form(oldTerms))).message);
+
+  const beforeChange = () => new Date("2026-12-09T22:59:59Z");
+  const afterChange = () => new Date("2026-12-09T23:00:00Z");
+  const items: [number, number][] = [[first.id, 3], [second.id, 3]];
+  const placeOrder = async (clock: () => Date, quantities = items, email = customer.email) => {
+    const result = await submitWebsiteOrder(db, checkout(quantities, { email }), clock);
+    assert.ok(result.order);
+    return db.order.findUniqueOrThrow({ where: { id: result.order.id }, include: { positions: true, resellerAgreement: true } });
+  };
+  const assertTerms = (order: Awaited<ReturnType<typeof placeOrder>>, priceType: string, cents: number, days: number | null) => {
+    assert.ok(order.positions.every((line) => line.priceType === priceType && line.unitPriceCents === cents));
+    assert.equal(order.resellerPaymentDays, days);
+    if (days !== null) assert.equal(order.paymentDueAt?.getTime(), order.confirmedAt!.getTime() + days * 86_400_000);
+    else assert.equal(order.resellerAgreement, null);
+  };
+
+  const oldOrder = await placeOrder(beforeChange);
+  assertTerms(oldOrder, "B2B", 1161, 30);
+  const instagramItems = form({
+    customerId, [`quantity-${first.id}`]: "3", [`quantity-${second.id}`]: "3",
+  });
+  const earlyRequest = await createInstagramOrder(db, instagramItems, beforeChange);
+  assert.ok(earlyRequest.token);
+  assert.ok((await confirmInstagramOrder(db, earlyRequest.token, form({}), beforeChange)).message);
+  const earlyConfirmed = await findInstagramOrder(db, earlyRequest.token);
+  assert.equal(earlyConfirmed?.paymentDueAt?.getTime(), beforeChange().getTime() + 30 * 86_400_000);
+  assert.deepEqual(earlyConfirmed?.positions.map((line) => line.unitPriceCents), [1161, 1161]);
+
+  const request = await createInstagramOrder(db, instagramItems, beforeChange);
+  assert.ok(request.token);
+  const pending = await findInstagramOrder(db, request.token);
+  assert.equal(pending?.paymentDueAt, null);
+  assert.equal(pending?.resellerPaymentDays, 30);
+  assert.ok(pending?.positions.every((line) => line.priceType === "B2B" && line.unitPriceCents === 1161));
+
+  assert.ok((await saveAgreement(db, form(newTerms))).message);
+  assertTerms(await placeOrder(beforeChange), "B2B", 1161, 30);
+  const belowMinimum = await placeOrder(afterChange, [[first.id, 3], [second.id, 2]]);
+  assertTerms(belowMinimum, "B2C", 1290, null);
+  assert.equal(belowMinimum.paymentDueAt, null);
+  const newOrder = await placeOrder(afterChange);
+  assertTerms(newOrder, "B2B", 1135, 14);
+  assert.equal(newOrder.resellerAgreement?.discountBps, 1200);
+  assertTerms(await placeOrder(() => new Date("2026-12-20T22:59:59Z")), "B2B", 1135, 14);
+  assertTerms(await placeOrder(() => new Date("2026-12-20T23:00:00Z")), "B2C", 1290, null);
+
+  const other = await db.customer.create({
+    data: { name: "Anderer Testbetrieb", email: `${randomUUID()}@example.test`, type: "RESELLER" },
+  });
+  assertTerms(await placeOrder(afterChange, items, other.email), "B2C", 1290, null);
+
+  assert.ok((await confirmInstagramOrder(db, request.token, form({}), afterChange)).message);
+  const confirmed = await findInstagramOrder(db, request.token);
+  assert.equal(confirmed?.paymentDueAt?.getTime(), afterChange().getTime() + 30 * 86_400_000);
+  assert.deepEqual(confirmed?.positions.map((line) => line.unitPriceCents), [1161, 1161]);
+  assert.equal(confirmed?.resellerAgreementId, oldOrder.resellerAgreementId);
+
+  const storedOld = await db.order.findUniqueOrThrow({
+    where: { id: oldOrder.id }, include: { positions: true, resellerAgreement: true },
+  });
+  assert.deepEqual(storedOld, oldOrder);
+  assert.deepEqual(await findInstagramOrder(db, earlyRequest.token), earlyConfirmed);
+});
+
+test("BR-04: Vereinbarungen prüfen Zeitraum, Eingaben, Kundentyp und eindeutiges Startdatum", async () => {
+  const customer = await db.customer.create({
+    data: { name: "Konditionstest", email: `${randomUUID()}@example.test`, type: "PRIVATE" },
+  });
+  const fields = {
+    customerId: String(customer.id), minimumQuantity: "1", discount: "2,25",
+    paymentDays: "0", validFrom: "2026-12-10", validThrough: "2026-12-10",
+  };
+  assert.ok((await saveAgreement(db, form(fields))).errors?.form);
+  await db.customer.update({ where: { id: customer.id }, data: { type: "RESELLER" } });
+  for (const [key, input] of Object.entries({
+    minimumQuantity: "0", discount: "100,01", paymentDays: "-1", validFrom: "2026-02-30", validThrough: "2026-12-09",
+  })) {
+    assert.ok((await saveAgreement(db, form({ ...fields, [key]: input }))).errors?.[key], key);
+  }
+  assert.ok((await saveAgreement(db, form(fields))).message);
+  assert.ok((await saveAgreement(db, form(fields))).errors?.validFrom);
+  const agreements = await db.resellerAgreement.findMany({ where: { customerId: customer.id } });
+  assert.equal(agreements.length, 1);
+  assert.equal(agreements[0].discountBps, 225);
 });

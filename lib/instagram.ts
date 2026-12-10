@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client";
 import { field, getInventory, integer, type FormState } from "./inventory";
 import { allergenVersion, readQuantities, remainingQuantity } from "./orders";
+import { applicableAgreement, paymentDeadline, positionPrice } from "./reseller";
 
 const hour = 60 * 60 * 1000;
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -42,34 +43,40 @@ export async function saveCustomer(db: PrismaClient, data: FormData): Promise<Fo
 
 export type InstagramState = FormState & { token?: string; expiresAt?: string };
 
-export async function createInstagramOrder(db: PrismaClient, data: FormData): Promise<InstagramState> {
+export async function createInstagramOrder(db: PrismaClient, data: FormData, clock = () => new Date()): Promise<InstagramState> {
   const customerId = integer(field(data, "customerId"));
   const errors: Record<string, string> = {};
   const quantities = readQuantities(data, errors);
   if (!customerId) errors.customerId = "Bitte wähle eine Kundin oder einen Kunden.";
   if (!customerId || Object.keys(errors).length) return { errors };
 
-  const [customer, products] = await Promise.all([
-    db.customer.findUnique({ where: { id: customerId }, select: { id: true } }),
-    db.product.findMany({ where: { id: { in: [...quantities.keys()] } }, select: { id: true, priceCents: true } }),
-  ]);
-  if (!customer) return { errors: { customerId: "Dieser Kundeneintrag wurde nicht gefunden." } };
-  if (products.length !== quantities.size) return { errors: { products: "Ein ausgewähltes Produkt wurde nicht gefunden." } };
+  return db.$transaction(async (tx): Promise<InstagramState> => {
+    // Serialize agreement and product changes with the price snapshot.
+    await tx.$executeRaw`UPDATE Customer SET id = id WHERE id = ${customerId}`;
+    const customer = await tx.customer.findUnique({ where: { id: customerId }, select: { id: true, type: true } });
+    if (!customer) return { errors: { customerId: "Dieser Kundeneintrag wurde nicht gefunden." } };
+    const products = await tx.product.findMany({
+      where: { id: { in: [...quantities.keys()] } }, select: { id: true, priceCents: true },
+    });
+    if (products.length !== quantities.size) return { errors: { products: "Ein ausgewähltes Produkt wurde nicht gefunden." } };
 
-  const token = randomBytes(32).toString("base64url");
-  const orderedAt = new Date();
-  const expiresAt = new Date(orderedAt.getTime() + 24 * hour);
-  await db.order.create({
-    data: {
-      requestId: randomUUID(), customerId, orderedAt, channel: "INSTAGRAM", status: "PENDING",
-      confirmationHash: hash(token), confirmationExpiresAt: expiresAt,
-      positions: { create: products.map(({ id, priceCents }) => {
-        const quantity = quantities.get(id)!;
-        return { productId: id, quantity, openQuantity: quantity, unitPriceCents: priceCents, priceType: "B2C" };
-      }) },
-    },
+    const token = randomBytes(32).toString("base64url");
+    const orderedAt = clock();
+    const expiresAt = new Date(orderedAt.getTime() + 24 * hour);
+    const agreement = await applicableAgreement(tx, customer, quantities, orderedAt);
+    await tx.order.create({
+      data: {
+        requestId: randomUUID(), customerId, orderedAt, channel: "INSTAGRAM", status: "PENDING",
+        confirmationHash: hash(token), confirmationExpiresAt: expiresAt,
+        resellerAgreementId: agreement?.id, resellerPaymentDays: agreement?.paymentDays,
+        positions: { create: products.map(({ id, priceCents }) => {
+          const quantity = quantities.get(id)!;
+          return { productId: id, quantity, openQuantity: quantity, ...positionPrice(priceCents, agreement) };
+        }) },
+      },
+    });
+    return { token, expiresAt: expiresAt.toISOString() };
   });
-  return { token, expiresAt: expiresAt.toISOString() };
 }
 
 export async function findInstagramOrder(db: PrismaClient, token: string) {
@@ -117,7 +124,7 @@ export async function confirmInstagramOrder(
         where: { id: order.id },
         data: {
           status: "CONFIRMED", confirmedAt,
-          paymentDueAt: order.customer.type === "PRIVATE" ? new Date(confirmedAt.getTime() + 48 * hour) : null,
+          paymentDueAt: paymentDeadline(confirmedAt, order.customer.type, order.resellerPaymentDays),
           positions: { update: order.positions.map(({ id, product, quantity }) => ({
             where: { id },
             data: {

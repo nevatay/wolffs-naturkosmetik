@@ -2,13 +2,47 @@
 
 import { useActionState, useState, useSyncExternalStore } from "react";
 import { Feedback, Field, value } from "../forms";
-import { createInstagramAction, saveCustomerAction } from "./actions";
+import { createInstagramAction, saveAgreementAction, saveCustomerAction } from "./actions";
 
 type Customer = { id: number; name: string; email: string; type: string; contactHandle: string | null };
 type Product = { id: number; name: string };
 const subscribe = () => () => {};
 const browserOrigin = () => window.location.origin;
 const serverOrigin = () => "";
+
+export function AgreementForm({ customerId }: { customerId: number }) {
+  const [state, action, pending] = useActionState(saveAgreementAction, {});
+  return (
+    <form className="panel" action={action}>
+      <h2>Neue Vereinbarung</h2>
+      <input type="hidden" name="customerId" value={customerId} />
+      <fieldset disabled={pending}>
+        <div className="fields-row">
+          <Field name="minimumQuantity" label="Mindestbestellmenge (Stück)" error={state.errors?.minimumQuantity}>
+            {(props) => <input {...props} type="number" min="1" defaultValue={value(state, "minimumQuantity")} />}
+          </Field>
+          <Field name="discount" label="Rabatt (%)" error={state.errors?.discount}>
+            {(props) => <input {...props} inputMode="decimal" defaultValue={value(state, "discount")} />}
+          </Field>
+        </div>
+        <Field name="paymentDays" label="Zahlungsziel (Tage)" error={state.errors?.paymentDays}>
+          {(props) => <input {...props} type="number" min="0" defaultValue={value(state, "paymentDays")} />}
+        </Field>
+        <div className="fields-row">
+          <Field name="validFrom" label="Gültig ab" error={state.errors?.validFrom}>
+            {(props) => <input {...props} type="date" defaultValue={value(state, "validFrom")} />}
+          </Field>
+          <Field name="validThrough" label="Gültig bis einschließlich" required={false} error={state.errors?.validThrough}>
+            {(props) => <input {...props} type="date" defaultValue={value(state, "validThrough")} />}
+          </Field>
+        </div>
+        <p className="muted">Ab dem Startdatum ersetzt die neue Vereinbarung die bisherige.</p>
+        <button>{pending ? "Wird gespeichert …" : "Vereinbarung speichern"}</button>
+      </fieldset>
+      <Feedback state={state} />
+    </form>
+  );
+}
 
 export function CustomerForm({ customer }: { customer?: Customer }) {
   const [state, action, pending] = useActionState(saveCustomerAction, {});
