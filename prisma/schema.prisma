@@ -57,6 +57,7 @@ enum OrderStatus {
 enum PriceType {
   B2C
   B2B
+  CLEARANCE
 }
 
 model Customer {

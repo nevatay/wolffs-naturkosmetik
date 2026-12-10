@@ -13,10 +13,12 @@ export async function saveSale(_state: SalesState, data: FormData): Promise<Sale
   ));
   try {
     const channel = data.get("channel");
-    if (channel !== "EMAIL" && channel !== "FAIR") {
+    if (channel !== "EMAIL" && channel !== "FAIR" && channel !== "CLEARANCE") {
       return { errors: { form: "Bitte wähle einen Verkaufskanal." }, values };
     }
-    const result = channel === "EMAIL" ? await createConfirmationOrder(db, data, channel) : await bookFairSale(db, data);
+    const result = channel === "EMAIL"
+      ? await createConfirmationOrder(db, data, channel)
+      : await bookFairSale(db, data, undefined, channel === "CLEARANCE");
     if (result.errors) {
       revalidatePath("/verkaeufe");
       return { ...result, values };

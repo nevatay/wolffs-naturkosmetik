@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { PackageOpen } from "lucide-react";
 import { db } from "@/lib/db";
-import { getInventory } from "@/lib/inventory";
+import { clearanceQuantity, getInventory } from "@/lib/inventory";
 import { Header } from "./header";
 import { BatchForm, ProductForm } from "./forms";
 
@@ -13,6 +13,10 @@ const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "
 export default async function Home() {
   await connection();
   const products = await getInventory(db);
+  const clearance = products.flatMap((product) => product.batches
+    .filter((batch) => batch.clearanceCandidate && batch.availableQuantity > 0)
+    .map((batch) => ({ batch, product, available: clearanceQuantity(batch, product.availableStock) })))
+    .sort((a, b) => a.batch.bestBefore.getTime() - b.batch.bestBefore.getTime() || a.batch.id - b.batch.id);
 
   return (
     <>
@@ -23,6 +27,27 @@ export default async function Home() {
           <ProductForm />
           <BatchForm products={products.map(({ id, name }) => ({ id, name }))} />
         </div>
+        <section className="panel" id="restposten" aria-labelledby="clearance-heading">
+          <h2 id="clearance-heading">Mögliche Restposten</h2>
+          {clearance.length === 0 ? <p className="muted">Aktuell gibt es keine Chargen mit Restbestand und weniger als 30 Tagen Restlaufzeit.</p> : (
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th>Produkt und Charge</th><th>MHD</th><th>Chargenbestand</th><th>Frei für Verkauf</th><th>Aktion</th></tr></thead>
+                <tbody>{clearance.map(({ batch, product, available }) => <tr key={batch.id}>
+                  <th scope="row">{product.name} · #{batch.id}</th>
+                  <td>{date.format(batch.bestBefore)} <span className="muted">· {batch.daysRemaining === 0
+                    ? "heute"
+                    : `${batch.daysRemaining} ${batch.daysRemaining === 1 ? "Tag" : "Tage"}`}</span></td>
+                  <td>{quantity.format(batch.availableQuantity)}</td>
+                  <td>{quantity.format(available)}</td>
+                  <td>{available > 0
+                    ? <a className="checkout-link" href={`/verkaeufe?charge=${batch.id}`}>Charge #{batch.id} verkaufen</a>
+                    : <span className="muted">Kein freier Bestand</span>}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
         <section className="inventory" aria-labelledby="inventory-heading">
           <h2 id="inventory-heading">Bestandsübersicht</h2>
           {!products.length && (

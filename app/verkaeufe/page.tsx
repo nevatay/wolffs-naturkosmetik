@@ -1,16 +1,20 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import Link from "next/link";
 import { connection } from "next/server";
 import { db } from "@/lib/db";
-import { getInventory } from "@/lib/inventory";
+import { clearanceQuantity, getInventory, integer } from "@/lib/inventory";
 import { allergenVersion, checkoutRevision } from "@/lib/orders";
 import { Header } from "../header";
 import { CustomerForm } from "../instagram/forms";
 import { SalesForm } from "./sales-form";
+import { ClearanceForm } from "./clearance-form";
 
 export const metadata = { title: "E-Mail & Messe" };
 
-export default async function SalesPage() {
+export default async function SalesPage({ searchParams }: { searchParams: Promise<{ charge?: string | string[] }> }) {
   await connection();
+  const { charge } = await searchParams;
+  const batchId = typeof charge === "string" ? integer(charge) : undefined;
   const [customers, inventory] = await Promise.all([
     db.customer.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, email: true, type: true } }),
     getInventory(db),
@@ -20,13 +24,24 @@ export default async function SalesPage() {
     allergenInfo: product.allergenInfo, allergenStatus: product.allergenStatus,
     offer: checkoutRevision(product), allergenVersion: allergenVersion(product.allergenInfo),
   }));
+  const product = batchId ? inventory.find((product) => product.batches.some((batch) => batch.id === batchId)) : undefined;
+  const batch = product?.batches.find((batch) => batch.id === batchId);
+  const privateCustomers = customers.filter(({ type }) => type === "PRIVATE");
   return <>
     <Header active="sales" />
     <main className="shell dashboard">
-      <h1>E-Mail-Bestellungen &amp; Messeverkäufe</h1>
+      <h1>{charge === undefined ? "E-Mail-Bestellungen & Messeverkäufe" : "Restpostenverkauf"}</h1>
+      <p><Link className="checkout-link" href="/#restposten">Zur Restpostenübersicht</Link></p>
       <div className="forms-grid">
-        <SalesForm customers={customers} products={products} requestId={randomUUID()}
+        {charge === undefined ? <SalesForm customers={customers} products={products} requestId={randomUUID()}
           emailToken={randomBytes(32).toString("base64url")} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />
+          : product && batch ? <ClearanceForm key={batch.id} requestId={randomUUID()}
+            customers={privateCustomers} batchId={batch.id} bestBefore={batch.bestBefore.toISOString().slice(0, 10)}
+            available={clearanceQuantity(batch, product.availableStock)}
+            product={{ id: product.id, name: product.name, priceCents: product.priceCents,
+              allergenInfo: product.allergenInfo, allergenStatus: product.allergenStatus,
+              offer: checkoutRevision(product), allergenVersion: allergenVersion(product.allergenInfo) }} />
+            : <p className="panel" role="status">Die ausgewählte Charge wurde nicht gefunden.</p>}
         <CustomerForm />
       </div>
     </main>

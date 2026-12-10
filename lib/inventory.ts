@@ -99,6 +99,10 @@ export function berlinCalendarDate(now: Date) {
   return calendarDate(berlinDate.format(now))!;
 }
 
+export function clearanceQuantity(batch: { clearanceCandidate: boolean; availableQuantity: number }, availableStock: number) {
+  return batch.clearanceCandidate ? Math.min(batch.availableQuantity, availableStock) : 0;
+}
+
 export async function bookBatch(db: PrismaClient, data: FormData): Promise<FormState> {
   const productId = integer(field(data, "productId"));
   const producedQuantity = integer(field(data, "producedQuantity"));
@@ -148,7 +152,10 @@ export async function getInventory(db: Pick<PrismaClient, "product">, productIds
     },
   });
   return products.map(({ positions, ...product }) => {
-    const batches = product.batches.map((batch) => ({ ...batch, expired: batch.bestBefore < cutoff }));
+    const batches = product.batches.map((batch) => {
+      const daysRemaining = (batch.bestBefore.getTime() - cutoff.getTime()) / 86_400_000;
+      return { ...batch, daysRemaining, expired: daysRemaining < 0, clearanceCandidate: daysRemaining >= 0 && daysRemaining < 30 };
+    });
     const deliverableStock = batches.reduce((total, batch) => total + (batch.expired ? 0 : batch.availableQuantity), 0);
     let availableStock = deliverableStock;
     let openDemand = 0;

@@ -1,35 +1,46 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { recordDelivery } from "./deliveries";
-import { field, getInventory, integer, type FormState } from "./inventory";
+import { clearanceQuantity, field, getInventory, integer, type FormState } from "./inventory";
 import { checkoutRevision, readQuantities, remainingQuantity, validateAllergens } from "./orders";
-import { applicableAgreement, paymentDeadline, positionPrice } from "./reseller";
+import { applicableAgreement, discountBasisPoints, discountedPrice, paymentDeadline, positionPrice } from "./reseller";
 
 export type FairState = FormState & { orderId?: number; lines?: {
   productId: number; name: string; delivered: number; reserved: number; open: number; unitPriceCents: number;
 }[] };
 
-export async function bookFairSale(db: PrismaClient, data: FormData, clock = () => new Date()): Promise<FairState> {
+export async function bookFairSale(
+  db: PrismaClient, data: FormData, clock = () => new Date(), clearance = false,
+): Promise<FairState> {
   const requestId = field(data, "requestId");
   const customerId = integer(field(data, "customerId"));
   const errors: Record<string, string> = {};
   const quantities = readQuantities(data, errors);
-  const handedOver = new Map<number, number>();
-  for (const id of quantities.keys()) {
-    const key = `handed-over-${id}`;
-    const quantity = integer(field(data, key) || "0");
-    if (quantity === undefined || quantity > quantities.get(id)! || data.getAll(key).length > 1) {
-      errors[key] = "Die übergebene Menge muss zwischen null und der bestellten Menge liegen.";
-    } else if (quantity > 0) {
-      handedOver.set(id, quantity);
+  const handedOver = clearance ? quantities : new Map<number, number>();
+  const batchId = clearance ? integer(field(data, "batchId")) : undefined;
+  const discount = clearance ? discountBasisPoints(field(data, "discount")) : undefined;
+  if (clearance) {
+    if (!batchId || quantities.size !== 1) errors.form = "Bitte wähle eine Restpostencharge.";
+    if (discount === undefined || discount === 0 || discount === 10000) {
+      errors.discount = "Bitte gib einen Rabatt von 0,01 bis 99,99 Prozent ein.";
     }
-  }
-  for (const key of data.keys()) {
-    if (key.startsWith("handed-over-") && field(data, key) && field(data, key) !== "0"
-      && !quantities.has(Number(key.slice("handed-over-".length)))) {
-      errors[key] = "Bitte gib auch die bestellte Menge ein.";
+  } else {
+    for (const id of quantities.keys()) {
+      const key = `handed-over-${id}`;
+      const quantity = integer(field(data, key) || "0");
+      if (quantity === undefined || quantity > quantities.get(id)! || data.getAll(key).length > 1) {
+        errors[key] = "Die übergebene Menge muss zwischen null und der bestellten Menge liegen.";
+      } else if (quantity > 0) {
+        handedOver.set(id, quantity);
+      }
     }
+    for (const key of data.keys()) {
+      if (key.startsWith("handed-over-") && field(data, key) && field(data, key) !== "0"
+        && !quantities.has(Number(key.slice("handed-over-".length)))) {
+        errors[key] = "Bitte gib auch die bestellte Menge ein.";
+      }
+    }
+    if (!handedOver.size) errors.products ??= "Bitte gib für mindestens ein Produkt eine Übergabemenge ein.";
   }
-  if (!handedOver.size) errors.products ??= "Bitte gib für mindestens ein Produkt eine Übergabemenge ein.";
   if (!customerId) errors.customerId = "Bitte wähle einen Kundeneintrag.";
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(requestId)) errors.form = "Bitte lade die Erfassung neu.";
   if (!customerId || Object.keys(errors).length) return { errors };
@@ -42,12 +53,25 @@ export async function bookFairSale(db: PrismaClient, data: FormData, clock = () 
 
     const include = { positions: { include: { product: { select: { name: true } } } } } as const;
     let order = await tx.order.findUnique({ where: { requestId }, include });
-    if (order && (order.channel !== "FAIR" || order.customerId !== customerId)) {
+    if (order && (order.channel !== "FAIR" || order.customerId !== customerId
+      || order.positions.some((position) => (position.priceType === "CLEARANCE") !== clearance))) {
       return { errors: { form: "Bitte lade die Erfassung neu." } };
+    }
+
+    if (order && clearance) {
+      const delivery = await tx.delivery.findUnique({
+        where: { requestId }, select: { lines: { select: { batchId: true } } },
+      });
+      if (delivery?.lines[0]?.batchId !== batchId) {
+        return { errors: { form: "Bitte lade die Erfassung neu." } };
+      }
     }
 
     const now = clock();
     if (!order) {
+      if (clearance && customer.type !== "PRIVATE") {
+        return { errors: { customerId: "Restposten sind in diesem Ablauf Privatkundinnen vorbehalten." } };
+      }
       const inventory = await getInventory(tx, [...quantities.keys()], now);
       if (inventory.length !== quantities.size) return { errors: { products: "Ein ausgewähltes Produkt wurde nicht gefunden." } };
       for (const product of inventory) {
@@ -56,7 +80,22 @@ export async function bookFairSale(db: PrismaClient, data: FormData, clock = () 
         }
         const allergenError = validateAllergens(product, data);
         if (allergenError) errors[`allergen-${product.id}`] = allergenError;
-        if ((handedOver.get(product.id) ?? 0) > product.availableStock) {
+        if (clearance) {
+          const batch = product.batches.find((batch) => batch.id === batchId);
+          if (!batch?.clearanceCandidate) {
+            errors.form = "Diese Charge ist derzeit kein verkäuflicher Restposten. Bitte prüfe die Bestandsübersicht.";
+          } else {
+            const limit = clearanceQuantity(batch, product.availableStock);
+            if (quantities.get(product.id)! > limit) errors[`quantity-${product.id}`] = `Derzeit sind höchstens ${limit} Stück aus dieser Charge frei.`;
+            if (data.get("confirmMhd") !== batch.bestBefore.toISOString().slice(0, 10)) {
+              errors.confirmMhd = "Bitte bestätige das angezeigte Mindesthaltbarkeitsdatum.";
+            }
+            const price = discountedPrice(product.priceCents, discount!);
+            if (price === 0 || price >= product.priceCents) {
+              errors.discount = "Der Sonderpreis muss mindestens einen Cent betragen und unter dem regulären Preis liegen.";
+            }
+          }
+        } else if ((handedOver.get(product.id) ?? 0) > product.availableStock) {
           errors[`handed-over-${product.id}`] = `Derzeit sind ${product.availableStock} Stück frei verfügbar.`;
         }
       }
@@ -73,7 +112,10 @@ export async function bookFairSale(db: PrismaClient, data: FormData, clock = () 
             const quantity = quantities.get(product.id)!;
             return {
               productId: product.id, quantity, openQuantity: remainingQuantity(quantity, product.availableStock),
-              confirmedAllergenInfo: product.allergenInfo || null, ...positionPrice(product.priceCents, agreement),
+              confirmedAllergenInfo: product.allergenInfo || null,
+              ...(clearance
+                ? { unitPriceCents: discountedPrice(product.priceCents, discount!), priceType: "CLEARANCE" as const }
+                : positionPrice(product.priceCents, agreement)),
             };
           }) },
         },
@@ -82,7 +124,8 @@ export async function bookFairSale(db: PrismaClient, data: FormData, clock = () 
       await recordDelivery(tx, order.id, requestId, order.positions.flatMap((position) => {
         const quantity = handedOver.get(position.productId);
         return quantity ? [{
-          position, quantity, batches: products.get(position.productId)!.batches.filter((batch) => !batch.expired),
+          position, quantity, batches: products.get(position.productId)!.batches.filter((batch) =>
+            clearance ? batch.id === batchId : !batch.expired),
         }] : [];
       }));
       order = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include });

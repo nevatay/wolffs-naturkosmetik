@@ -1,22 +1,30 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { berlinCalendarDate, calendarDate, field, integer, type FormState } from "./inventory";
 
+export function discountBasisPoints(discount: string) {
+  const [whole, fraction = ""] = discount.split(/[,.]/);
+  const parsed = /^\d+(?:[,.]\d{1,2})?$/.test(discount)
+    ? integer(whole + fraction.padEnd(2, "0"))
+    : undefined;
+  return parsed !== undefined && parsed <= 10000 ? parsed : undefined;
+}
+
+export function discountedPrice(priceCents: number, discountBps: number) {
+  return Math.round(priceCents * (10000 - discountBps) / 10000);
+}
+
 export async function saveAgreement(db: PrismaClient, data: FormData): Promise<FormState> {
   const customerId = integer(field(data, "customerId"));
   const minimumQuantity = integer(field(data, "minimumQuantity"));
   const paymentDays = integer(field(data, "paymentDays"));
-  const discount = field(data, "discount");
-  const [whole, fraction = ""] = discount.split(/[,.]/);
-  const discountBps = /^\d+(?:[,.]\d{1,2})?$/.test(discount)
-    ? integer(whole + fraction.padEnd(2, "0"))
-    : undefined;
+  const discountBps = discountBasisPoints(field(data, "discount"));
   const validFrom = calendarDate(field(data, "validFrom"));
   const end = field(data, "validThrough");
   const validThrough = calendarDate(end);
   const errors: Record<string, string> = {};
 
   if (!minimumQuantity) errors.minimumQuantity = "Bitte gib eine ganze Stückzahl ab 1 ein.";
-  if (discountBps === undefined || discountBps > 10000) errors.discount = "Bitte gib 0 bis 100 Prozent mit höchstens zwei Nachkommastellen ein.";
+  if (discountBps === undefined) errors.discount = "Bitte gib 0 bis 100 Prozent mit höchstens zwei Nachkommastellen ein.";
   if (paymentDays === undefined) {
     errors.paymentDays = "Bitte gib eine ganze Zahl ab 0 ein.";
   } else if (!Number.isFinite(paymentDeadline(new Date(), "RESELLER", paymentDays)?.getTime())) {
@@ -67,7 +75,7 @@ export async function applicableAgreement(
 
 export function positionPrice(priceCents: number, agreement: { discountBps: number } | null) {
   return agreement
-    ? { unitPriceCents: Math.round(priceCents * (10000 - agreement.discountBps) / 10000), priceType: "B2B" as const }
+    ? { unitPriceCents: discountedPrice(priceCents, agreement.discountBps), priceType: "B2B" as const }
     : { unitPriceCents: priceCents, priceType: "B2C" as const };
 }
 

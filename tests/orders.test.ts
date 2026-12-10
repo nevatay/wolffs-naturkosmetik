@@ -1046,3 +1046,116 @@ test("F-007 · BR-01, BR-04: Messe dokumentiert Allergene und beide Kanäle beha
   assert.equal(saved.paymentDueAt?.toISOString(), "2026-12-24T12:00:00.000Z");
   assert.equal(saved.positions.find((line) => line.productId === first.id)?.confirmedAllergenInfo, first.allergenInfo);
 });
+
+function clearanceForm(customerId: number, item: Parameters<typeof fairForm>[1], batch: { id: number; bestBefore: Date }, quantity: number) {
+  const data = fairForm(customerId, item, quantity, quantity);
+  data.set("batchId", String(batch.id));
+  data.set("confirmMhd", batch.bestBefore.toISOString().slice(0, 10));
+  data.set("discount", "12,50");
+  return data;
+}
+
+async function clearanceBatch(productId: number, date: string, quantity: number) {
+  return db.batch.create({ data: {
+    productId, bestBefore: new Date(date), manufacturedOn: new Date("2025-02-01"),
+    producedQuantity: quantity, availableQuantity: quantity,
+  } });
+}
+
+test("F-008 · BR-03: 29 statt 30 Tage, MHD-Tag und Berliner Tageswechsel", async () => {
+  const item = await product("Restposten MHD", 0);
+  const customer = await db.customer.create({ data: { name: "MHD-Test", email: "f008-mhd@example.test" } });
+  const expired = await clearanceBatch(item.id, "2026-07-09", 4);
+  const today = await clearanceBatch(item.id, "2026-07-10", 2);
+  const day29 = await clearanceBatch(item.id, "2026-08-08", 2);
+  const day30 = await clearanceBatch(item.id, "2026-08-09", 2);
+  const beforeMidnight = () => new Date("2026-07-10T21:59:59Z");
+  const afterMidnight = () => new Date("2026-07-10T22:00:00Z");
+  const [inventory] = await getInventory(db, [item.id], beforeMidnight());
+  assert.deepEqual(inventory.batches.map(({ daysRemaining, clearanceCandidate }) => [daysRemaining, clearanceCandidate]),
+    [[-1, false], [0, true], [29, true], [30, false]]);
+  for (const batch of [expired, day30]) {
+    assert.ok((await bookFairSale(db, clearanceForm(customer.id, item, batch, 1), beforeMidnight, true)).errors?.form);
+  }
+  assert.ok((await bookFairSale(db, clearanceForm(customer.id, item, today, 1), beforeMidnight, true)).orderId);
+  assert.ok((await bookFairSale(db, clearanceForm(customer.id, item, today, 1), afterMidnight, true)).errors?.form);
+  assert.ok((await bookFairSale(db, clearanceForm(customer.id, item, day30, 1), afterMidnight, true)).orderId);
+  assert.equal((await db.batch.findUniqueOrThrow({ where: { id: expired.id } })).availableQuantity, 4);
+  assert.equal((await db.batch.findUniqueOrThrow({ where: { id: day29.id } })).availableQuantity, 2);
+});
+
+test("F-008 · BR-02, BR-03: bestehende Reservierung bleibt bei parallelen Restpostenverkäufen gedeckt", async () => {
+  const item = await product("Restposten Reservierung", 0);
+  const earlier = await clearanceBatch(item.id, "2026-12-11", 1);
+  const actual = await clearanceBatch(item.id, "2026-12-12", 8);
+  const customer = await db.customer.create({ data: { name: "Restposten-Test", email: "f008-stock@example.test" } });
+  const clock = () => new Date("2026-12-10T12:00:00Z");
+  const existing = await submitWebsiteOrder(db, checkout([[item.id, 6]]), clock);
+  assert.ok(existing.order);
+  const data = clearanceForm(customer.id, item, actual, 4);
+  assert.match((await bookFairSale(db, data, clock, true)).errors?.[`quantity-${item.id}`] ?? "", /höchstens 3/);
+  data.set(`quantity-${item.id}`, "3");
+  const competing = clearanceForm(customer.id, item, actual, 3);
+  const results = await Promise.all([data, competing].map((form) => bookFairSale(db, form, clock, true)));
+  assert.equal(results.filter(({ orderId }) => orderId).length, 1);
+  const index = results.findIndex(({ orderId }) => orderId);
+  const winner = results[index];
+  assert.deepEqual(await bookFairSale(db, [data, competing][index], clock, true), winner);
+  assert.match((await bookFairSale(db, clearanceForm(customer.id, item, actual, 1), clock, true)).errors?.[`quantity-${item.id}`] ?? "", /höchstens 0/);
+  const order = await db.order.findUniqueOrThrow({
+    where: { id: winner.orderId }, include: { deliveries: { include: { lines: true } }, positions: true },
+  });
+  assert.equal(order.customerId, customer.id);
+  assert.equal(order.deliveries.length, 1);
+  assert.deepEqual(order.deliveries[0].lines.map((line) => [line.positionId, line.batchId, line.quantity]),
+    [[order.positions[0].id, actual.id, 3]]);
+  const [inventory] = await getInventory(db, [item.id], clock());
+  assert.deepEqual(inventory.batches.map((batch) => [batch.id, batch.availableQuantity]), [[earlier.id, 1], [actual.id, 5]]);
+  assert.equal(inventory.reservedStock, 6);
+  assert.equal(inventory.availableStock, 0);
+  const existingPosition = await db.orderPosition.findFirstOrThrow({ where: { orderId: existing.order.id } });
+  assert.equal(inventory.reservations.get(existingPosition.id), 6);
+  assert.equal(inventory.openDemand, 0);
+});
+
+test("F-008 · BR-01, BR-03, BR-04: MHD und Allergene bestätigen, Sonderpreis und Rechnung bleiben stabil", async () => {
+  const item = await product("Restposten Preis", 0, "Testhinweis");
+  const batch = await clearanceBatch(item.id, "2026-12-15", 2);
+  const other = await product("Anderes Produkt", 0);
+  const foreign = await clearanceBatch(other.id, "2026-12-12", 2);
+  const customer = await db.customer.create({ data: { name: "Preis-Test", email: "f008-price@example.test" } });
+  const reseller = await db.customer.create({ data: { name: "B2B-Test", email: "f008-b2b@example.test", type: "RESELLER" } });
+  const clock = () => new Date("2026-12-10T12:00:00Z");
+  assert.ok((await bookFairSale(db, clearanceForm(reseller.id, item, batch, 1), clock, true)).errors?.customerId);
+  assert.ok((await bookFairSale(db, clearanceForm(customer.id, item, foreign, 1), clock, true)).errors?.form);
+  assert.match((await bookFairSale(db, clearanceForm(customer.id, item, batch, 3), clock, true)).errors?.[`quantity-${item.id}`] ?? "", /höchstens 2/);
+  const data = clearanceForm(customer.id, item, batch, 2);
+  data.delete("confirmMhd");
+  const missing = await bookFairSale(db, data, clock, true);
+  assert.ok(missing.errors?.confirmMhd);
+  assert.ok(missing.errors?.[`allergen-${item.id}`]);
+  data.set("confirmMhd", "2026-12-15");
+  data.set(`allergen-${item.id}`, allergenVersion(item.allergenInfo));
+  for (const discount of ["0", "100", "-1", "99,99", "0,01", "12,501"]) {
+    data.set("discount", discount);
+    assert.ok((await bookFairSale(db, data, clock, true)).errors?.discount);
+  }
+  data.set("discount", "12,50");
+  const updated = await db.product.update({ where: { id: item.id }, data: { priceCents: 1300 } });
+  assert.ok((await bookFairSale(db, data, clock, true)).errors?.form);
+  data.set(`offer-${item.id}`, checkoutRevision(updated));
+  const result = await bookFairSale(db, data, clock, true);
+  assert.ok(result.orderId);
+  assert.equal(result.lines?.[0].unitPriceCents, 1138);
+  await db.product.update({ where: { id: item.id }, data: { priceCents: 1500 } });
+  assert.deepEqual(await bookFairSale(db, data, clock, true), result);
+  const position = await db.orderPosition.findFirstOrThrow({ where: { orderId: result.orderId } });
+  assert.equal(position.priceType, "CLEARANCE");
+  assert.equal(position.confirmedAllergenInfo, item.allergenInfo);
+  assert.equal(position.deliveredQuantity, 2);
+  assert.equal(position.openQuantity, 0);
+  await createInvoice(db, result.orderId, new FormData(), clock);
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId: result.orderId } });
+  assert.equal(invoice.totalCents, BigInt(2276));
+  assert.equal(invoice.dueAt.toISOString(), "2026-12-12T12:00:00.000Z");
+});
