@@ -4,6 +4,7 @@ import { PackageOpen } from "lucide-react";
 import { db } from "@/lib/db";
 import { clearanceQuantity, getInventory } from "@/lib/inventory";
 import { coverageDays, getMinimumStockSuggestions, historyDays } from "@/lib/minimum-stock";
+import { clearanceSuggestion } from "@/lib/sales-recommendations";
 import { Header } from "./header";
 import { BatchForm, ProductForm } from "./forms";
 
@@ -26,7 +27,9 @@ export default async function Home() {
   const suggestionPeriod = `${date.format(suggestions.start)} bis ${date.format(suggestions.through)}`;
   const clearance = products.flatMap((product) => product.batches
     .filter((batch) => batch.clearanceCandidate && batch.availableQuantity > 0)
-    .map((batch) => ({ batch, product, available: clearanceQuantity(batch, product.availableStock) })))
+    .map((batch) => ({ batch, product, available: clearanceQuantity(batch, product.availableStock),
+      suggestion: product.allergenStatus === "UNREVIEWED" ? undefined
+        : clearanceSuggestion(batch, product.availableStock, product.priceCents) })))
     .sort((a, b) => a.batch.bestBefore.getTime() - b.batch.bestBefore.getTime() || a.batch.id - b.batch.id);
 
   return (
@@ -44,16 +47,22 @@ export default async function Home() {
           {clearance.length === 0 ? <p className="muted">Aktuell gibt es keine Chargen mit Restbestand und weniger als 30 Tagen Restlaufzeit.</p> : (
             <div className="table-scroll">
               <table>
-                <thead><tr><th>Produkt und Charge</th><th>MHD</th><th>Chargenbestand</th><th>Frei für Verkauf</th><th>Aktion</th></tr></thead>
-                <tbody>{clearance.map(({ batch, product, available }) => <tr key={batch.id}>
+                <thead><tr><th>Produkt und Charge</th><th>MHD</th><th>Chargenbestand</th><th>Frei für Verkauf</th><th>Rabattvorschlag</th><th>Aktion</th></tr></thead>
+                <tbody>{clearance.map(({ batch, product, available, suggestion }) => <tr key={batch.id}>
                   <th scope="row">{product.name} · #{batch.id}</th>
                   <td>{date.format(batch.bestBefore)} <span className="muted">· {batch.daysRemaining === 0
                     ? "heute"
                     : `${batch.daysRemaining} ${batch.daysRemaining === 1 ? "Tag" : "Tage"}`}</span></td>
                   <td>{quantity.format(batch.availableQuantity)}</td>
                   <td>{quantity.format(available)}</td>
+                  <td className="tabular-nums">
+                    {suggestion ? <><span className="badge">{suggestion.discount} %</span>{" "}
+                      {currency.format(suggestion.price / 100)} <span className="muted">/ Stück</span>
+                      <span className="block muted">Regulär {currency.format(product.priceCents / 100)}</span></>
+                      : <span className="muted">–</span>}
+                  </td>
                   <td>{available > 0
-                    ? <a className="checkout-link" href={`/verkaeufe?charge=${batch.id}`}>Charge #{batch.id} verkaufen</a>
+                    ? <a className="checkout-link" href={`/verkaeufe?charge=${batch.id}`}>{suggestion ? `Angebot für Charge #${batch.id} vorbereiten` : `Charge #${batch.id} verkaufen`}</a>
                     : <span className="muted">Kein freier Bestand</span>}</td>
                 </tr>)}</tbody>
               </table>

@@ -19,7 +19,7 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 | F-011 | **Kundin nach abgelaufenem Bestätigungslink kontaktieren.** Nina findet die Anfrage mit dem abgelaufenen Link, nutzt eine E-Mail-Vorlage und nimmt über die vorgesehene Kontaktmöglichkeit erneut Kontakt zur Kundin auf. | 3 | fertig | Bezug zu BR-01 · Kunde, Bestellung |
 | F-012 | **Stammkundinnen automatisch über neue Chargen und Restposten informieren.** Die App benachrichtigt Stammkundinnen automatisch über neue Chargen und Restposten. | 3 | fertig | Bezug zu BR-03, BR-05 · Kunde, Produkt, Charge |
 | F-013 | **Kundenverhalten auswerten.** Nina wählt Zeitraum und Kundengruppe, prüft Wiederkäufe, meistgekaufte Produkte und Verkaufskanäle und öffnet aus der sortierbaren Kundentabelle die bestehende Bestellhistorie. | 3 | fertig | Bezug zu BR-05 · Kunde, Bestellung, Bestellposition, Produkt, Rechnung, Zahlung |
-| F-014 | **Restpostenrabatt oder individuelle Verkaufsaktion auswählen.** Nina ruft Vorschläge für Restpostenrabatte und individuelle Verkaufsaktionen auf und entscheidet, welches Angebot sie daraus macht. | 3 | offen | Bezug zu BR-03 · Kunde, Produkt, Charge |
+| F-014 | **Restpostenrabatt oder individuelle Verkaufsaktion auswählen.** Nina prüft Rabattvorschläge für frei verkäufliche Restposten und wählt bei Bedarf eine Kundin anhand ihrer Kaufhistorie aus. Sie passt den Rabatt an, kopiert ein persönliches Angebot oder bucht den Verkauf über das vorausgefüllte Formular. | 3 | fertig | Bezug zu BR-02, BR-03, BR-05 · Kunde, Bestellung, Bestellposition, Produkt, Charge, Rechnung, Zahlung |
 
 ## Manuelle Tests für F-001
 
@@ -263,6 +263,20 @@ Am 11.12.2026 waren alle 49 automatisierten Tests, die Code- und Typprüfung und
 | Next.js · Zeitberechnung | Die Seite wartet mit `connection()` auf eine Anfrage, bevor sie den aktuellen Zeitpunkt für die Auswertung ermittelt. Aufruf und Filterwechsel liefen im Turbopack-Entwicklungsmodus ohne Renderingfehler. |
 | Turbopack · Diagramme | Die Diagrammstile liegen im globalen Stylesheet und sind auf die Auswertung begrenzt. Chromium bestätigte bei 1280 und 375 Pixeln sichtbare Balken für positive Werte, eine sichtbare Grundlinie bei null sowie Abstand zwischen Beschriftung und Zahl. Die Prüfsumme der Entwicklungsdatenbank blieb identisch. |
 
+## Tests für F-014
+
+Am 11.12.2026 waren alle 51 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild mit Webpack erfolgreich.
+
+| Prüfung | Beobachtung |
+|---|---|
+| BR-02 und BR-03 · Restpostenrabatt | Die Tests prüften die Übergänge der Rabattstaffel, Cent-Rundung, den Berliner MHD-Tageswechsel und den Ausschluss vollständig reservierter Ware. |
+| BR-05 · Kaufhistorie | Die Tests prüften das 365-Tage-Fenster, alle vier Kanäle, den Kauf desselben Produkts, die Priorität aktiver Stammkundinnen und die Ausschlüsse für unbestätigte, unbezahlte, teilweise gelieferte, stornierte und zurückgesendete Bestellungen sowie Wiederverkäufer. |
+| Chromium · Angebot und Buchung | Der Browser prüfte den vorgeschlagenen Rabatt von 30 %, die Änderung auf 22,5 %, den bearbeiteten und kopierten Angebotstext, den Sprung in die Bestellhistorie und die Mobilansicht. Die Buchung speicherte drei Stück zum angezeigten Sonderpreis von 10,07 €. Abgelaufene, vollständig reservierte und ausverkaufte Chargen blieben auch beim direkten Aufruf vom Verkauf ausgeschlossen. Die Prüfung lief mit einer separaten Datenbankkopie. |
+
+### Manueller Test mit der Entwicklungsdatenbank
+
+Bei 14 Tagen Restlaufzeit schlug die App für Charge #4 einen Rabatt von 20 % vor und empfahl Emma Test als Kundin. Nach der Änderung auf 30 % zeigte sie den korrekten Sonderpreis von 6,93 € pro Stück. Das Verkaufsformular übernahm Charge, Kundin und Rabatt. Der Angebotstext ließ sich erfolgreich kopieren.
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |
@@ -272,4 +286,3 @@ Am 11.12.2026 waren alle 49 automatisierten Tests, die Code- und Typprüfung und
 | F-001, F-002, F-003 | Wer prüft Allergenangaben, wie wird die Prüfung dokumentiert und soll sie dauerhaft Voraussetzung für die verbindliche Bestellung sein? Wie werden mehrere relevante Allergene je Produkt und die zugehörigen Bestätigungen dokumentiert? Wie werden Kundinnen informiert, wenn ein korrigierter Hinweis eine bereits bestätigte Bestellung betrifft? |
 | F-001, F-004 | Wie werden Produktionsmengen und voraussichtliche Fertigstellungstermine für Nachproduktionen verwaltet? |
 | F-005 | Soll bei Instagram dauerhaft der Kundentyp zum Zeitpunkt der Anfrageerfassung gelten? Wie werden Kündigungsfristen für Wiederverkäufervereinbarungen gespeichert und überwacht? Welches Zahlungsziel gilt ohne anwendbare B2B-Vereinbarung? Wie bestätigen Wiederverkäufer ihre Identität vor einer öffentlichen Website-Nutzung? |
-| F-014 | Welche Verkaufsdaten fließen in Vorschläge für Rabatte und Aktionen ein? |

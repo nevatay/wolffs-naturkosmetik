@@ -8,11 +8,12 @@ export type CustomerSort = "name" | "orders" | "recent" | "value";
 
 export const customerTypeLabel = { PRIVATE: "Privatkundin", RESELLER: "Wiederverkäufer" };
 
-export async function getCustomerBehavior(
+export async function getCompletedPurchases(
   db: Pick<PrismaClient, "order">,
   days: BehaviorDays,
   customerType: CustomerType | undefined,
   now = new Date(),
+  productId?: number,
 ) {
   const through = berlinCalendarDate(now);
   const start = new Date(through);
@@ -22,6 +23,7 @@ export async function getCustomerBehavior(
       status: "CONFIRMED",
       confirmedAt: { gte: berlinMidnight(start), lte: now },
       loyaltyExclusion: null,
+      positions: productId === undefined ? undefined : { some: { productId } },
       customer: customerType ? { type: customerType } : undefined,
     },
     select: {
@@ -36,6 +38,22 @@ export async function getCustomerBehavior(
     },
   });
 
+  return { start, through, orders: orders.flatMap((order) => {
+    const { confirmedAt, invoice, positions } = order;
+    if (!confirmedAt || !invoice || !positions.length ||
+      positions.some(({ quantity, deliveredQuantity }) => quantity !== deliveredQuantity) ||
+      invoice.payments.reduce((paid, payment) => paid + payment.amountCents, BigInt(0)) < invoice.totalCents) return [];
+    return [{ ...order, confirmedAt }];
+  }) };
+}
+
+export async function getCustomerBehavior(
+  db: Pick<PrismaClient, "order">,
+  days: BehaviorDays,
+  customerType: CustomerType | undefined,
+  now = new Date(),
+) {
+  const { start, through, orders } = await getCompletedPurchases(db, days, customerType, now);
   const customers = new Map<number, {
     id: number; name: string; type: CustomerType; orders: number; recent: Date; value: bigint;
   }>();
@@ -44,11 +62,7 @@ export async function getCustomerBehavior(
     .map((channel) => ({ channel, label: salesChannelLabel[channel], count: 0 }));
   let orderCount = 0;
 
-  for (const { confirmedAt, channel, customer, invoice, positions } of orders) {
-    if (!confirmedAt || !invoice || !positions.length ||
-      positions.some(({ quantity, deliveredQuantity }) => quantity !== deliveredQuantity) ||
-      invoice.payments.reduce((paid, payment) => paid + payment.amountCents, BigInt(0)) < invoice.totalCents) continue;
-
+  for (const { confirmedAt, channel, customer, positions } of orders) {
     const row = customers.get(customer.id) ?? { ...customer, orders: 0, recent: confirmedAt, value: BigInt(0) };
     row.orders++;
     row.value += invoiceTotal(positions);

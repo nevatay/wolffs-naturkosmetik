@@ -3,7 +3,7 @@ import { recordDelivery } from "./deliveries";
 import { clearanceQuantity, deliveryStock, field, getInventory, integer, type FormState } from "./inventory";
 import { hasLoyalty } from "./loyalty";
 import { checkoutRevision, readQuantities, remainingQuantity, validateAllergens } from "./orders";
-import { applicableAgreement, discountBasisPoints, discountedPrice, paymentDeadline, positionPrice } from "./reseller";
+import { applicableAgreement, clearancePrice, discountBasisPoints, discountedPrice, paymentDeadline, positionPrice } from "./reseller";
 
 export type FairState = FormState & { orderId?: number; lines?: {
   productId: number; name: string; delivered: number; reserved: number; open: number; unitPriceCents: number;
@@ -96,8 +96,7 @@ export async function bookFairSale(
             if (data.get("confirmMhd") !== batch.bestBefore.toISOString().slice(0, 10)) {
               errors.confirmMhd = "Bitte bestätige das angezeigte Mindesthaltbarkeitsdatum.";
             }
-            const price = discountedPrice(product.priceCents, discount!);
-            if (price === 0 || price >= product.priceCents) {
+            if (clearancePrice(product.priceCents, discount!) === undefined) {
               errors.discount = "Der Sonderpreis muss mindestens einen Cent betragen und unter dem regulären Preis liegen.";
             }
           }

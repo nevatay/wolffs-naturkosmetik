@@ -6,6 +6,7 @@ import { clearanceQuantity, getInventory, integer } from "@/lib/inventory";
 import { allergenVersion, checkoutRevision } from "@/lib/orders";
 import { loyaltyOverview } from "@/lib/loyalty";
 import { discountedPrice } from "@/lib/reseller";
+import { clearanceSuggestion, getSalesRecommendations } from "@/lib/sales-recommendations";
 import { Header } from "../header";
 import { CustomerForm } from "../instagram/forms";
 import { SalesForm } from "./sales-form";
@@ -33,6 +34,10 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const product = batchId ? inventory.find((product) => product.batches.some((batch) => batch.id === batchId)) : undefined;
   const batch = product?.batches.find((batch) => batch.id === batchId);
   const privateCustomers = customers.filter(({ type }) => type === "PRIVATE");
+  const available = batch && product ? clearanceQuantity(batch, product.availableStock) : 0;
+  const canOffer = product && available > 0 && product.allergenStatus !== "UNREVIEWED" && product.priceCents > 1;
+  const suggestion = canOffer && batch ? clearanceSuggestion(batch, available, product.priceCents) : undefined;
+  const recommendations = canOffer ? await getSalesRecommendations(db, product.id, now) : [];
   return <>
     <Header active="sales" />
     <main className="shell dashboard">
@@ -43,7 +48,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           emailToken={randomBytes(32).toString("base64url")} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />
           : product && batch ? <ClearanceForm key={batch.id} requestId={randomUUID()}
             customers={privateCustomers} batchId={batch.id} bestBefore={batch.bestBefore.toISOString().slice(0, 10)}
-            available={clearanceQuantity(batch, product.availableStock)}
+            available={available} suggestedDiscount={suggestion?.discount} recommendations={recommendations.map((entry) => ({
+              ...entry, recent: entry.recent.toISOString(),
+            }))} canOffer={Boolean(canOffer)}
             product={{ id: product.id, name: product.name, priceCents: product.priceCents,
               allergenInfo: product.allergenInfo, allergenStatus: product.allergenStatus,
               offer: checkoutRevision(product), allergenVersion: allergenVersion(product.allergenInfo) }} />

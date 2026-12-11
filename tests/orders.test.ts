@@ -12,6 +12,7 @@ import { checkTestNotifications } from "../lib/test-notifications";
 import { getExpiredRequests } from "../lib/expired-requests";
 import { followUpMailto, followUpMessage, instagramProfile } from "../lib/follow-up-message";
 import { getCustomerBehavior, sortCustomers } from "../lib/customer-behavior";
+import { clearanceSuggestion, getSalesRecommendations } from "../lib/sales-recommendations";
 import { getCustomerOrderHistory } from "../lib/customer-orders";
 import { bookFairSale } from "../lib/fair";
 import { bookDelivery } from "../lib/deliveries";
@@ -1619,4 +1620,77 @@ test("F-013 · BR-05: Kaufhistorie zählt alle Kanäle und bewahrt vereinbarte P
   assert.equal(empty.orderCount, 0);
   assert.equal(empty.repeatCustomers, 0);
   assert.deepEqual(empty.customers, []);
+});
+
+test("F-014 · BR-02 und BR-03: Rabattstufen gelten nur für frei verkäufliche Restposten", async () => {
+  const soap = await product("Rabattvorschlag Seife", 0);
+  const batch = await db.batch.create({ data: {
+    productId: soap.id, manufacturedOn: new Date("2040-01-01"), bestBefore: new Date("2040-02-01"),
+    producedQuantity: 3, availableQuantity: 3,
+  } });
+  for (const [daysRemaining, discount, price] of [
+    [30, undefined, undefined], [29, 10, 1161], [15, 10, 1161], [14, 20, 1032],
+    [7, 20, 1032], [6, 30, 903], [0, 30, 903], [-1, undefined, undefined],
+  ] as const) {
+    const now = new Date(batch.bestBefore.getTime() - daysRemaining * 86_400_000);
+    const [stock] = await getInventory(db, [soap.id], now);
+    assert.deepEqual(clearanceSuggestion(stock.batches[0], stock.availableStock, stock.priceCents),
+      discount === undefined ? undefined : { discount, price });
+  }
+  const lastMoment = new Date("2040-02-01T22:59:59.999Z");
+  const [stock] = await getInventory(db, [soap.id], lastMoment);
+  assert.deepEqual(clearanceSuggestion(stock.batches[0], 3, 1299), { discount: 30, price: 909 });
+  assert.equal(clearanceSuggestion(stock.batches[0], 3, 1), undefined);
+  const [expired] = await getInventory(db, [soap.id], new Date(lastMoment.getTime() + 1));
+  assert.equal(clearanceSuggestion(expired.batches[0], expired.availableStock, expired.priceCents), undefined);
+
+  assert.ok((await submitWebsiteOrder(db, checkout([[soap.id, 3]]), () => lastMoment)).order);
+  const [reserved] = await getInventory(db, [soap.id], lastMoment);
+  assert.equal(reserved.reservedStock, 3);
+  assert.equal(clearanceSuggestion(reserved.batches[0], reserved.availableStock, reserved.priceCents), undefined);
+});
+
+test("F-014 · BR-05: Angebote priorisieren Stammkundinnen und frühere Käufe desselben Produkts", async () => {
+  const soap = await product("Angebot Seife", 0);
+  const balm = await product("Angebot Balsam", 0);
+  const now = new Date("2040-12-30T12:00:00Z");
+  // 1 January 00:00 in Berlin is the start of this 365-calendar-day window.
+  const boundary = new Date("2039-12-31T23:00:00Z");
+
+  async function buyer(label: string, variants: Partial<Prisma.OrderUncheckedCreateInput>[]) {
+    const customer = await db.customer.create({ data: { name: label, email: randomUUID() + "@example.test" } });
+    for (const variant of variants) {
+      await db.order.create({ data: {
+        requestId: randomUUID(), customerId: customer.id, channel: "EMAIL", status: "CONFIRMED",
+        orderedAt: boundary, confirmedAt: now,
+        positions: { create: { productId: soap.id, quantity: 1, deliveredQuantity: 1, unitPriceCents: 0, priceType: "B2C", openQuantity: 0 } },
+        invoice: { create: { issuedAt: now, dueAt: now, dueByDay: false, totalCents: BigInt(0) } },
+        ...variant,
+      } });
+    }
+    return customer;
+  }
+
+  const loyal = await buyer("Angebot Stammkundin", Array.from({ length: 6 }, () => ({ confirmedAt: boundary })));
+  const recent = await buyer("Angebot Neu", [{ channel: "FAIR" }, { channel: "INSTAGRAM" }]);
+  const older = await buyer("Angebot Früher", [{ confirmedAt: boundary, channel: "WEBSITE" }]);
+  await buyer("Angebot Außerhalb", [{ confirmedAt: new Date(boundary.getTime() - 1) }]);
+  await buyer("Angebot Unbezahlt", [{ invoice: { create: { issuedAt: now, dueAt: now, dueByDay: false, totalCents: BigInt(1) } } }]);
+  await buyer("Angebot Teillieferung", [{ positions: { create: [
+    { productId: soap.id, quantity: 1, deliveredQuantity: 1, unitPriceCents: 0, priceType: "B2C", openQuantity: 0 },
+    { productId: balm.id, quantity: 1, deliveredQuantity: 0, unitPriceCents: 0, priceType: "B2C", openQuantity: 1 },
+  ] } }]);
+  await buyer("Angebot Unbestätigt", [{ status: "PENDING", confirmedAt: null }]);
+  const other = await buyer("Angebot Anderes Produkt", [{ positions: { create: {
+    productId: balm.id, quantity: 1, deliveredQuantity: 1, unitPriceCents: 0, priceType: "B2C", openQuantity: 0,
+  } } }]);
+  for (const reason of ["CANCELLED", "RETURNED"] as const) {
+    await buyer("Angebot Ausgeschlossen", [{ loyaltyExclusion: { create: { reason, recordedAt: now } } }]);
+  }
+  const reseller = await buyer("Angebot Handel", [{}]);
+  await db.customer.update({ where: { id: reseller.id }, data: { type: "RESELLER" } });
+
+  assert.deepEqual((await getSalesRecommendations(db, soap.id, now)).map(({ id, loyal, recent }) => [id, loyal, recent]),
+    [[loyal.id, true, boundary], [recent.id, false, now], [older.id, false, boundary]]);
+  assert.deepEqual((await getSalesRecommendations(db, balm.id, now)).map(({ id }) => id), [other.id]);
 });

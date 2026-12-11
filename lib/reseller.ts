@@ -13,6 +13,11 @@ export function discountedPrice(priceCents: number, discountBps: number) {
   return Math.round(priceCents * (10000 - discountBps) / 10000);
 }
 
+export function clearancePrice(priceCents: number, discountBps: number) {
+  const price = discountedPrice(priceCents, discountBps);
+  return price > 0 && price < priceCents ? price : undefined;
+}
+
 export async function saveAgreement(db: PrismaClient, data: FormData): Promise<FormState> {
   const customerId = integer(field(data, "customerId"));
   const minimumQuantity = integer(field(data, "minimumQuantity"));
