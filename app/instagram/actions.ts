@@ -52,7 +52,7 @@ export async function saveCustomerAction(_state: FormState, data: FormData): Pro
 
 export async function createInstagramAction(_state: InstagramState, data: FormData): Promise<InstagramState> {
   await requireAdmin();
-  const values = Object.fromEntries(data);
+  const values = Object.fromEntries([...data].filter(([key]) => /^quantity-\d+$/.test(key)));
   try {
     const result = await createInstagramOrder(db, data);
     if (!result.errors) revalidatePath("/instagram");

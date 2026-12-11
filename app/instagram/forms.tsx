@@ -97,13 +97,15 @@ export function CustomerForm({ customer }: { customer?: Customer }) {
   );
 }
 
-export function InstagramForm({ customer, products, loyalty, publicOrigin }: {
+export function InstagramForm({ customer, products, loyalty, publicOrigin, requestToken }: {
   customer?: Customer;
   products: (Product & { previewStock: number })[];
   loyalty: boolean;
   publicOrigin?: string;
+  requestToken: string;
 }) {
   const [state, action, pending] = useActionState(createInstagramAction, {});
+  const [instagramToken] = useState(requestToken);
   const [copyStatus, setCopyStatus] = useState("");
   const origin = useSyncExternalStore(subscribe, browserOrigin, serverOrigin);
   if (state.token) {
@@ -139,6 +141,7 @@ export function InstagramForm({ customer, products, loyalty, publicOrigin }: {
       {!products.length && <p className="muted">Lege zuerst ein Produkt unter „Produktion &amp; Bestand“ an.</p>}
       <fieldset disabled={pending || !customer || !products.length}>
         <input type="hidden" name="customerId" value={customer?.id ?? ""} />
+        <input type="hidden" name="instagramToken" value={instagramToken} />
         {customer && <p>{customer.name}{loyalty && <span className="badge ml-2">Stammkundin · 10 % Treuerabatt</span>}</p>}
         {state.errors?.customerId && <p className="error" role="alert">{state.errors.customerId}</p>}
         {state.errors?.products && <p className="error" role="alert">{state.errors.products}</p>}

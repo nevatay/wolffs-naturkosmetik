@@ -17,7 +17,7 @@ import { getCustomerOrderHistory } from "../lib/customer-orders";
 import { bookFairSale } from "../lib/fair";
 import { bookDelivery } from "../lib/deliveries";
 import { bookBatch, getInventory, updateProduct } from "../lib/inventory";
-import { confirmLinkedOrder as submitInstagramConfirmation, createConfirmationOrder, createInstagramOrder, findConfirmationOrder as findInstagramOrder, saveCustomer } from "../lib/instagram";
+import { confirmLinkedOrder as submitInstagramConfirmation, createConfirmationOrder, createInstagramOrder as submitInstagramRequest, findConfirmationOrder as findInstagramOrder, saveCustomer } from "../lib/instagram";
 import { allergenRevision, allergenVersion, checkoutRevision, previewWebsiteOrder, submitWebsiteOrder as confirmWebsiteOrder } from "../lib/orders";
 import { endWebsiteSession, getWebsiteCustomer, issueWebsiteLink, redeemWebsiteLink, revokeWebsiteLink } from "../lib/website-access";
 import { bookPayment, createInvoice, invoiceBalance } from "../lib/invoices";
@@ -88,6 +88,13 @@ async function instagramForm(token: string, data = new FormData()) {
     data.set(`allergen-revision-${product.id}`, allergenRevision(product));
   }
   return data;
+}
+
+function createInstagramOrder(database: PrismaClient, data: FormData, clock?: () => Date) {
+  const request = new FormData();
+  for (const [key, value] of data) request.append(key, value);
+  request.set("instagramToken", randomBytes(32).toString("base64url"));
+  return submitInstagramRequest(database, request, clock);
 }
 
 async function confirmInstagramOrder(database: PrismaClient, token: string, data: FormData, clock?: () => Date) {
@@ -1962,4 +1969,67 @@ test("Website · BR-01: Änderungen am Allergenhinweis und abgelaufene Übersich
   assert.equal(await db.order.count({ where: { requestId: String(data.get("requestId")) } }), 0);
   data.set("quoteId", refreshed.preview.id);
   assert.equal((await confirmWebsiteOrder(db, data, later)).order?.positions[0].confirmedAllergenInfo, "Hinweis B");
+});
+
+test("F-003 · BR-01 und BR-02: dieselbe Instagram-Erfassung legt auch parallel nur eine Anfrage und Reservierung an", async () => {
+  const item = await product("Instagram-Doppelklick", 3);
+  const otherItem = await product("Andere Instagram-Position", 5);
+  const customer = await loyaltyCustomer();
+  const otherCustomer = await loyaltyCustomer();
+  const token = randomBytes(32).toString("base64url");
+  const started = new Date("2026-12-11T09:00:00Z");
+  const later = new Date("2026-12-11T10:00:00Z");
+  const expires = new Date("2026-12-12T09:00:00Z");
+  const fields = { instagramToken: token, customerId: String(customer.id), [`quantity-${item.id}`]: "5" };
+  const draft = form(fields);
+
+  assert.ok((await submitInstagramRequest(db, form({ ...fields, instagramToken: "" }), () => started)).errors?.form);
+  const [first, repeated] = await Promise.all([
+    submitInstagramRequest(db, draft, () => started),
+    submitInstagramRequest(db, draft, () => later),
+  ]);
+  assert.deepEqual(first, { token, expiresAt: expires.toISOString() });
+  assert.deepEqual(repeated, first);
+  const stored = await db.order.findFirstOrThrow({ where: { customerId: customer.id } });
+  assert.notEqual(stored.requestId, token);
+  assert.notEqual(stored.confirmationHash, token);
+  let [stock] = await getInventory(db, [item.id], later);
+  assert.equal(stock.availableStock, 3);
+  assert.equal(stock.reservedStock, 0);
+  assert.equal(stock.openDemand, 0);
+
+  const changed = [
+    { ...fields, customerId: String(otherCustomer.id) },
+    { ...fields, [`quantity-${item.id}`]: "2" },
+    { instagramToken: token, customerId: String(customer.id), [`quantity-${otherItem.id}`]: "5" },
+  ];
+  for (const values of changed) {
+    assert.ok((await submitInstagramRequest(db, form(values), () => later)).errors?.form);
+  }
+  assert.equal(await db.order.count({ where: { customerId: { in: [customer.id, otherCustomer.id] } } }), 1);
+
+  const confirmations = await Promise.all([
+    confirmInstagramOrder(db, token, form({}), () => later),
+    confirmInstagramOrder(db, token, form({}), () => later),
+  ]);
+  assert.ok(confirmations.every(({ message }) => message === "Bestellung bestätigt."));
+  assert.deepEqual(await submitInstagramRequest(db, draft, () => later), first);
+  const confirmed = await findInstagramOrder(db, token);
+  assert.equal(confirmed?.id, stored.id);
+  assert.equal(confirmed?.confirmedAt?.toISOString(), later.toISOString());
+  assert.equal(confirmed?.paymentDueAt?.toISOString(), "2026-12-13T10:00:00.000Z");
+  assert.equal(confirmed?.positions[0].openQuantity, 2);
+  [stock] = await getInventory(db, [item.id], later);
+  assert.equal(stock.availableStock, 0);
+  assert.equal(stock.reservedStock, 3);
+  assert.equal(stock.openDemand, 2);
+
+  assert.match((await submitInstagramRequest(db, draft, () => expires)).errors?.form ?? "", /abgelaufen/);
+  assert.ok((await confirmInstagramOrder(db, token, form({}), () => expires)).errors?.form);
+  assert.equal(await db.order.count({ where: { customerId: customer.id } }), 1);
+  const nextToken = randomBytes(32).toString("base64url");
+  const next = await submitInstagramRequest(db, form({ ...fields, instagramToken: nextToken }), () => expires);
+  assert.deepEqual(next, { token: nextToken, expiresAt: "2026-12-13T09:00:00.000Z" });
+  assert.equal(await db.order.count({ where: { customerId: customer.id } }), 2);
+  assert.equal((await getInventory(db, [item.id], expires))[0].reservedStock, 3);
 });

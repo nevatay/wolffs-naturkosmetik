@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client";
 import { hasLoyalty } from "./loyalty";
 import { field, getInventory, integer, type FormState } from "./inventory";
@@ -59,8 +59,11 @@ export async function createConfirmationOrder(
 ): Promise<InstagramState> {
   const customerId = integer(field(data, "customerId"));
   const errors: Record<string, string> = {};
-  const emailToken = field(data, "emailToken");
-  if (channel === "EMAIL" && !validToken(emailToken)) errors.form = "Bitte lade die Erfassung neu.";
+  const tokenField = channel === "EMAIL" ? "emailToken" : "instagramToken";
+  const token = field(data, tokenField);
+  if (!validToken(token) || (channel === "INSTAGRAM" && data.getAll(tokenField).length !== 1)) {
+    errors.form = "Bitte lade die Erfassung neu.";
+  }
   const quantities = readQuantities(data, errors);
   if (!customerId) errors.customerId = "Bitte wähle eine Kundin oder einen Kunden.";
   if (!customerId || Object.keys(errors).length) return { errors };
@@ -70,16 +73,23 @@ export async function createConfirmationOrder(
     await tx.$executeRaw`UPDATE Customer SET id = id WHERE id = ${customerId}`;
     const customer = await tx.customer.findUnique({ where: { id: customerId }, select: { id: true, type: true } });
     if (!customer) return { errors: { customerId: "Dieser Kundeneintrag wurde nicht gefunden." } };
-    const token = channel === "EMAIL" ? emailToken : randomBytes(32).toString("base64url");
-    const requestId = channel === "EMAIL" ? hash(`email:${token}`) : randomUUID();
-    if (channel === "EMAIL") {
-      const previous = await tx.order.findUnique({ where: { requestId } });
-      if (previous) {
-        if (previous.customerId !== customerId || previous.channel !== channel || !previous.confirmationExpiresAt) {
-          return { errors: { form: "Bitte lade die Erfassung neu." } };
-        }
-        return { token, expiresAt: previous.confirmationExpiresAt.toISOString() };
+    const requestId = hash(`${channel.toLowerCase()}:${token}`);
+    const previous = await tx.order.findUnique({
+      where: { requestId },
+      include: { positions: { select: { productId: true, quantity: true } } },
+    });
+    if (previous) {
+      if (previous.customerId !== customerId || previous.channel !== channel || !previous.confirmationExpiresAt) {
+        return { errors: { form: "Bitte lade die Erfassung neu." } };
       }
+      if (channel === "INSTAGRAM" && (previous.positions.length !== quantities.size ||
+          previous.positions.some(({ productId, quantity }) => quantities.get(productId) !== quantity))) {
+        return { errors: { form: "Für diese Erfassung wurde bereits ein Link erstellt. Lade die Seite für eine neue Anfrage neu." } };
+      }
+      if (channel === "INSTAGRAM" && linkExpired(previous.confirmationExpiresAt, clock())) {
+        return { errors: { form: "Der ursprüngliche Bestätigungslink ist abgelaufen. Lade die Seite für eine neue Anfrage neu." } };
+      }
+      return { token, expiresAt: previous.confirmationExpiresAt.toISOString() };
     }
     const products = await tx.product.findMany({
       where: { id: { in: [...quantities.keys()] } }, select: { id: true, priceCents: true },

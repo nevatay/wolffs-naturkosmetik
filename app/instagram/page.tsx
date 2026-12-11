@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { randomBytes } from "node:crypto";
 import { requireAdmin } from "@/lib/admin-access";
 import { getCustomerOrderHistory } from "@/lib/customer-orders";
 import { searchCustomers } from "@/lib/customer-search";
@@ -97,7 +98,8 @@ export default async function InstagramPage({ searchParams }: {
         )}
         <div className="forms-grid">
           <CustomerForm key={`customer-${formKey}`} customer={customer ?? undefined} />
-          <InstagramForm key={`instagram-${formKey}`} customer={customer ?? undefined} products={inventory.map(({ id, name, previewStock }) => ({ id, name, previewStock }))} loyalty={loyalty} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />
+          <InstagramForm key={`instagram-${formKey}`} customer={customer ?? undefined} products={inventory.map(({ id, name, previewStock }) => ({ id, name, previewStock }))} loyalty={loyalty} publicOrigin={process.env.PUBLIC_APP_ORIGIN}
+            requestToken={randomBytes(32).toString("base64url")} />
         </div>
         {customer && !customer.websiteGuest && <WebsiteLinkForm key={customer.id} customerId={customer.id} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />}
         {customer?.type === "RESELLER" && (

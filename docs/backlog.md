@@ -64,6 +64,15 @@ Bestellung Nr. 4 ist bestätigt. Die Datenbank enthält 3 bestellte, 0 reservier
 
 Am selben Tag liefen alle 11 automatisierten Tests und der Produktionsbuild erfolgreich durch.
 
+### Nachprüfung doppelter Übermittlungen
+
+| Prüfung | Beobachtung |
+|---|---|
+| BR-01 · Wiederholte Erfassung | Doppelklick und paralleles Absenden derselben Formularerfassung erzeugten genau eine Anfrage mit demselben Bestätigungslink und ursprünglichem Ablaufzeitpunkt. Ein Validierungsfehler behielt die Kennung bei. Andere Kundendaten, Produkte oder Mengen wurden bei Wiederverwendung einer bereits gebuchten Kennung abgewiesen. |
+| BR-01 und BR-02 · Bestätigung | Vor der Bestätigung wurde keine Ware reserviert. Parallele Bestätigungen reservierten die verfügbare Menge nur einmal, zeigten den verbleibenden Bedarf und setzten die private Zahlungsfrist einmal auf 48 Stunden ab Bestätigung. Nach 24 Stunden wurde der alte Link abgewiesen. |
+| Neue Anfrage und Gesamtprüfung | **Weitere Anfrage erfassen** ließ dieselben Eingaben mit einem neuen Link zu. Chromium prüfte den Ablauf auf einer Datenbankkopie. Alle 62 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. |
+| Manueller Test mit der lokalen Entwicklungsdatenbank | Trotz Doppelklick wurde genau eine Bestellung erstellt und bestätigt. Die App reservierte fünf Stück. Danach waren 92 Stück verfügbar und 80 Stück reserviert. Der offene Bedarf blieb bei 112 Stück. |
+
 ### Nachprüfung der Kundensuche
 
 Am 10.12.2026 waren alle 25 automatisierten Tests sowie Code- und Typprüfung erfolgreich. Die Browserprüfung in Chromium lief mit einer separaten Kopie der Entwicklungsdatenbank.
