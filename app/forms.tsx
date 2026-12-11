@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, PackagePlus, Plus } from "lucide-react";
 import { saveBatch, saveProduct, saveProductChanges } from "./actions";
-import type { FormState } from "@/lib/inventory";
+import { integer, type FormState } from "@/lib/inventory";
 
 export function Field({ name, id = name, label, error, required = true, children }: {
   name: string;
@@ -37,10 +37,19 @@ export function Feedback({ state }: { state: FormState }) {
   );
 }
 
-export function ProductForm({ product }: { product?: {
-  id: number; name: string; priceCents: number; minimumStock: number; allergenInfo: string; allergenStatus: string;
-} }) {
+const quantity = new Intl.NumberFormat("de-DE");
+
+export function ProductForm({ product, minimumStockHistory }: {
+  product?: {
+    id: number; name: string; priceCents: number; minimumStock: number; allergenInfo: string; allergenStatus: string;
+  };
+  minimumStockHistory?: {
+    period: string; historyDays: number; coverageDays: number; suggestion?: { ordered: number; suggested: number };
+  };
+}) {
   const [state, action, pending] = useActionState(product ? saveProductChanges : saveProduct, {});
+  const minimumStockInput = useRef<HTMLInputElement>(null);
+  const suggestion = minimumStockHistory?.suggestion;
   const prefix = product ? `edit-product-${product.id}` : "new-product";
   const current = (name: string, initial = "") => state.values ? value(state, name) : initial;
   return (
@@ -56,9 +65,30 @@ export function ProductForm({ product }: { product?: {
           {(props) => <input {...props} inputMode="decimal" defaultValue={current("price", product ? (product.priceCents / 100).toFixed(2).replace(".", ",") : "")} />}
         </Field>
         <Field name="minimumStock" id={`${prefix}-minimum`} label="Mindestbestand" error={state.errors?.minimumStock}>
-          {(props) => <input {...props} type="number" min="0" step="1" defaultValue={current("minimumStock", product?.minimumStock.toString())} />}
+          {(props) => <input {...props} type="number" ref={minimumStockInput} min="0" step="1" defaultValue={current("minimumStock", product?.minimumStock.toString())} />}
         </Field>
       </div>
+      {minimumStockHistory && <div className="checkout-product">
+        {suggestion ? <>
+          <p><strong>Vorschlag für den Mindestbestand: {quantity.format(suggestion.suggested)} Stück</strong></p>
+          <p className="muted tabular-nums">
+            {quantity.format(suggestion.ordered)} verbindlich bestellte Stück in {minimumStockHistory.historyDays} Tagen
+            ({minimumStockHistory.period}). Der Vorschlag deckt {minimumStockHistory.coverageDays} Tage
+            durchschnittlichen Bedarf ab und ist auf ganze Stück aufgerundet.
+          </p>
+          {integer(String(suggestion.suggested)) !== undefined ? (
+            <button type="button" className="mt-2" disabled={pending} onClick={() => {
+              const input = minimumStockInput.current;
+              if (!input) return;
+              input.value = String(suggestion.suggested);
+              input.focus();
+            }}>Vorschlag übernehmen</button>
+          ) : <p className="muted">Der Vorschlag liegt über dem speicherbaren Höchstwert. Trage einen kleineren Mindestbestand ein.</p>}
+        </> : <p className="muted">
+          Keine anrechenbaren Bestellungen in den letzten {minimumStockHistory.historyDays} Tagen
+          ({minimumStockHistory.period}). Du kannst den Mindestbestand manuell festlegen.
+        </p>}
+      </div>}
       <Field name="allergenStatus" id={`${prefix}-status`} label="Prüfstatus der Allergenangaben" error={state.errors?.allergenStatus}>
         {(props) => <select {...props} defaultValue={current("allergenStatus", product?.allergenStatus ?? "UNREVIEWED")}>
           <option value="UNREVIEWED">Ungeprüft</option>

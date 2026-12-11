@@ -15,7 +15,7 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 | F-007 | **E-Mail-Bestellungen und Messeverkäufe erfassen.** Nina erfasst Kundin, Produkte, Mengen und Verkaufskanal. Sobald die Bestellung oder der Verkauf verbindlich ist, aktualisiert die App den gemeinsamen Bestand unmittelbar. Übersteigt die Menge den verfügbaren Bestand, reserviert die App die verfügbare Menge und zeigt die Differenz als offenen Bedarf. | 2 | fertig | BR-01, BR-02, BR-03, BR-04 · Kunde, Bestellung, Bestellposition, Produkt, Charge, Konditionsvereinbarung |
 | F-008 | **Restposten erkennen und verkaufen.** Die App zeigt Chargen mit weniger als 30 Tagen Restlaufzeit als mögliche Restposten. Nina legt den Rabatt selbst fest und erfasst den Verkauf zum Sonderpreis. Die App aktualisiert den gemeinsamen Bestand und hält die verkaufte Charge je Bestellposition fest. | 2 | fertig | BR-02, BR-03 · Kunde, Bestellung, Bestellposition, Produkt, Charge |
 | F-009 | **Stammkundinnen erkennen und Vorteile gewähren.** Die App zeigt Nina Privatkundinnen mit vier oder fünf anrechenbaren Bestellungen in den letzten 365 Tagen und vergibt ab sechs automatisch den Stammkundinnenstatus. Es zählen vollständig bezahlte und abgeschlossene Bestellungen ohne Storno oder Rücksendung. Nach Unterschreiten der Schwelle gilt der Status noch 30 Tage und endet anschließend automatisch, sofern Nina ihn in einem begründeten Ausnahmefall nicht manuell verlängert hat. Mit aktivem Status erhält die Kundin 10 % Treuerabatt, 24 Stunden früher Zugang zu neuen Chargen und vorrangige Informationen über Restposten. | 2 | fertig | BR-05 · Kunde, Bestellung, Bestellposition, Rechnung, Zahlung, Produkt, Charge |
-| F-010 | **Mindestbestand anhand bisheriger Verkäufe festlegen.** Nina ruft für ein Produkt einen automatisch aus bisherigen Verkäufen abgeleiteten Mindestbestandsvorschlag auf und legt auf dieser Grundlage den individuellen Mindestbestand fest. | 3 | offen | Bezug zu BR-02 · Produkt, Bestellung, Bestellposition |
+| F-010 | **Mindestbestand anhand bisheriger Verkäufe festlegen.** Nina ruft für ein Produkt einen automatisch aus bisherigen Verkäufen abgeleiteten Mindestbestandsvorschlag auf und legt auf dieser Grundlage den individuellen Mindestbestand fest. | 3 | fertig | Bezug zu BR-02 · Produkt, Bestellung, Bestellposition |
 | F-011 | **Kundin nach abgelaufenem Bestätigungslink kontaktieren.** Nina findet die Anfrage mit dem abgelaufenen Link, nutzt eine E-Mail-Vorlage und nimmt über die vorgesehene Kontaktmöglichkeit erneut Kontakt zur Kundin auf. | 3 | offen | Bezug zu BR-01 · Kunde, Bestellung |
 | F-012 | **Stammkundinnen automatisch über neue Chargen und Restposten informieren.** Die App benachrichtigt Stammkundinnen automatisch über neue Chargen und Restposten. | 3 | offen | Bezug zu BR-03, BR-05 · Kunde, Produkt, Charge |
 | F-013 | **Kundenverhalten auswerten.** Nina ruft eine erweiterte Auswertung zum Kundenverhalten auf und betrachtet die Ergebnisse anhand der vorhandenen Bestelldaten. | 3 | offen | Bezug zu BR-05 · Kunde, Bestellung, Bestellposition |
@@ -207,6 +207,20 @@ Am 11.12.2026 waren alle 42 automatisierten Tests, die Code- und Typprüfung sow
 
 Emma Test hatte zunächst 0 anrechenbare Bestellungen. Nach vollständiger Zahlung der Rechnung Nr. 2 zur Bestellung Nr. 9 zeigte die Stammkundinnenübersicht automatisch 1 anrechenbare Bestellung an.
 
+## Tests für F-010
+
+Am 11.12.2026 waren alle 44 automatisierten Tests, die Code- und Typprüfung und der Produktionsbuild mit Webpack erfolgreich.
+
+| Prüfung | Beobachtung |
+|---|---|
+| BR-02 · Bestellhistorie und Berechnung | Die Tests prüften die vier Verkaufskanäle, offene Liefermengen, produktspezifische Summen, Ausschlüsse, fehlende Historie und die Rundung auf ganze Stück. Die Berliner Tagesgrenzen wurden auch beim Wechsel der Sommerzeit geprüft. |
+| Chromium · Übernahme und Bestandswarnung | Bei 45 bestellten Stück im 90-Tage-Fenster zeigte die App 7 Stück als Vorschlag an. Die Übernahme befüllte das Feld, der gespeicherte Wert blieb bis zum ausdrücklichen Speichern bei 3. Danach erschien bei 5 verfügbaren Stück die Warnung. Nach einer Anpassung auf 5 verschwand sie. Bei einem Produkt ohne Bestellhistorie ließ sich der Mindestbestand weiterhin manuell ändern. |
+| Vorhandene Daten | Die Browserprüfung lief mit einer separaten Kopie. Die Prüfsumme der Entwicklungsdatenbank blieb identisch. |
+
+### Manueller Test mit der Entwicklungsdatenbank
+
+Für die Lavendelseife schlug die App anhand von 152 bestellten Stück in 90 Tagen einen Mindestbestand von 24 Stück vor. Der Vorschlag wurde übernommen und gespeichert. Beim erneuten Öffnen zeigte die Produktbearbeitung den gespeicherten Mindestbestand von 24 Stück korrekt an.
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |
@@ -216,4 +230,4 @@ Emma Test hatte zunächst 0 anrechenbare Bestellungen. Nach vollständiger Zahlu
 | F-001, F-002, F-003 | Wer prüft Allergenangaben, wie wird die Prüfung dokumentiert und soll sie dauerhaft Voraussetzung für die verbindliche Bestellung sein? Wie werden mehrere relevante Allergene je Produkt und die zugehörigen Bestätigungen dokumentiert? Wie werden Kundinnen informiert, wenn ein korrigierter Hinweis eine bereits bestätigte Bestellung betrifft? |
 | F-001, F-004 | Wie werden Produktionsmengen und voraussichtliche Fertigstellungstermine für Nachproduktionen verwaltet? |
 | F-005 | Soll bei Instagram dauerhaft der Kundentyp zum Zeitpunkt der Anfrageerfassung gelten? Wie werden Kündigungsfristen für Wiederverkäufervereinbarungen gespeichert und überwacht? Welches Zahlungsziel gilt ohne anwendbare B2B-Vereinbarung? Wie bestätigen Wiederverkäufer ihre Identität vor einer öffentlichen Website-Nutzung? |
-| F-010 bis F-014 | Welche Verkaufsdaten fließen in Vorschläge für Mindestbestände, Rabatte und Aktionen ein? Welche Kontaktmöglichkeiten und Vorlagen braucht Nina bei abgelaufenen Links? Wann und über welchen Kanal gehen automatische Benachrichtigungen raus? Welche Fragen sollen die Auswertungen zum Kundenverhalten beantworten? |
+| F-011 bis F-014 | Welche Verkaufsdaten fließen in Vorschläge für Rabatte und Aktionen ein? Welche Kontaktmöglichkeiten und Vorlagen braucht Nina bei abgelaufenen Links? Wann und über welchen Kanal gehen automatische Benachrichtigungen raus? Welche Fragen sollen die Auswertungen zum Kundenverhalten beantworten? |

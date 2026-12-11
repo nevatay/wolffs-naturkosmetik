@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { PackageOpen } from "lucide-react";
 import { db } from "@/lib/db";
 import { clearanceQuantity, getInventory } from "@/lib/inventory";
+import { coverageDays, getMinimumStockSuggestions, historyDays } from "@/lib/minimum-stock";
 import { Header } from "./header";
 import { BatchForm, ProductForm } from "./forms";
 
@@ -17,7 +18,12 @@ const timestamp = new Intl.DateTimeFormat("de-DE", {
 
 export default async function Home() {
   await connection();
-  const products = await getInventory(db);
+  const now = new Date();
+  const [products, suggestions] = await Promise.all([
+    getInventory(db, undefined, now),
+    getMinimumStockSuggestions(db, now),
+  ]);
+  const suggestionPeriod = `${date.format(suggestions.start)} bis ${date.format(suggestions.through)}`;
   const clearance = products.flatMap((product) => product.batches
     .filter((batch) => batch.clearanceCandidate && batch.availableQuantity > 0)
     .map((batch) => ({ batch, product, available: clearanceQuantity(batch, product.availableStock) })))
@@ -85,7 +91,9 @@ export default async function Home() {
               </p>}
               <details className="mt-4">
                 <summary className="cursor-pointer text-[var(--green)] underline">Produkt bearbeiten</summary>
-                <ProductForm product={product} />
+                <ProductForm product={product} minimumStockHistory={{
+                  period: suggestionPeriod, historyDays, coverageDays, suggestion: suggestions.byProduct.get(product.id),
+                }} />
               </details>
               {product.batches.length ? (
                 <div className="table-scroll">
