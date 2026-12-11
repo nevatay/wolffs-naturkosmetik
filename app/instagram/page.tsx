@@ -49,6 +49,7 @@ export default async function InstagramPage({ searchParams }: {
       <Header active="instagram" />
       <main className="shell dashboard">
         <h1>Kunden &amp; Instagram</h1>
+        <p className="mb-4"><Link className="checkout-link" href="/instagram/abgelaufene-anfragen">Abgelaufene Anfragen</Link></p>
         <section id="kundentreffer" className="panel mb-5 scroll-mt-4">
           <form action="/instagram">
             <div className="field">

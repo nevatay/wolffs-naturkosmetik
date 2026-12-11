@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client";
+import { getExpiredRequests } from "../lib/expired-requests";
+import { followUpMailto, followUpMessage, instagramProfile } from "../lib/follow-up-message";
 import { getCustomerOrderHistory } from "../lib/customer-orders";
 import { bookFairSale } from "../lib/fair";
 import { bookDelivery } from "../lib/deliveries";
@@ -1342,4 +1344,97 @@ test("F-009 · Vorabzugang prüft Berliner Zeitumstellung, Beginn und MHD", asyn
   const saved = await db.batch.findFirstOrThrow({ where: { productId: item.id } });
   assert.equal(saved.previewStartsAt?.toISOString(), "2026-03-28T11:00:00.000Z");
   assert.equal(saved.publicStartsAt?.toISOString(), "2026-03-29T11:00:00.000Z");
+});
+
+test("F-011 · BR-01: Übersicht zeigt nur unbestätigte Instagram- und E-Mail-Anfragen mit tatsächlich abgelaufenem Link", async () => {
+  const started = new Date("2026-07-07T10:00:00Z");
+  const rollover = new Date("2026-07-08T10:00:00Z");
+  const item = await product("F-011 Auswahl abgelaufener Anfragen", 6);
+  const customer = await db.customer.create({ data: {
+    name: "Erste Testkundin", email: `${randomUUID()}@example.test`, contactHandle: "test_handle",
+  } });
+  const second = await db.customer.create({ data: {
+    name: "Zweite Testkundin", email: `${randomUUID()}@example.test`, contactHandle: "TEST_HANDLE",
+  } });
+  const fields = (customerId: number) => form({
+    customerId: String(customerId), emailToken: randomBytes(32).toString("base64url"), [`quantity-${item.id}`]: "1",
+  });
+  const instagram = await createInstagramOrder(db, fields(customer.id), () => started);
+  const email = await createConfirmationOrder(db, fields(second.id), "EMAIL", () => started);
+  const confirmed = await createInstagramOrder(db, fields(customer.id), () => started);
+  const pending = await createInstagramOrder(db, fields(customer.id), () => new Date(started.getTime() + 1));
+  assert.ok(instagram.token && email.token && confirmed.token && pending.token);
+  assert.ok((await confirmInstagramOrder(db, confirmed.token, form({}), () => started)).message);
+  const incomplete = await db.order.create({ data: {
+    requestId: randomUUID(), customerId: customer.id, orderedAt: started, channel: "EMAIL",
+    status: "PENDING", confirmationExpiresAt: started,
+  } });
+  const noExpiryToken = randomBytes(32).toString("base64url");
+  const noExpiry = await db.order.create({ data: {
+    requestId: randomUUID(), customerId: customer.id, orderedAt: started, channel: "EMAIL",
+    status: "PENDING", confirmationHash: createHash("sha256").update(noExpiryToken).digest("hex"),
+  } });
+  const website = await db.order.create({ data: {
+    requestId: randomUUID(), customerId: customer.id, orderedAt: started, channel: "WEBSITE",
+    status: "PENDING", confirmationExpiresAt: started,
+    confirmationHash: createHash("sha256").update(randomBytes(32)).digest("hex"),
+  } });
+
+  const ids = await Promise.all([instagram, email, confirmed, pending].map(({ token }) => findInstagramOrder(db, token!)));
+  assert.ok(ids.every(Boolean));
+  const fixtureIds = new Set([incomplete.id, noExpiry.id, website.id, ...ids.map((order) => order!.id)]);
+  const listed = async (now: Date) => (await getExpiredRequests(db, now)).filter(({ id }) => fixtureIds.has(id));
+  assert.deepEqual(await listed(new Date(rollover.getTime() - 1)), []);
+  const expired = await listed(rollover);
+  assert.deepEqual(expired.map(({ id }) => id), [ids[1]!.id, ids[0]!.id]);
+  assert.deepEqual(expired.map(({ customer }) => customer.email), [second.email, customer.email]);
+  assert.deepEqual(expired.map(({ duplicateHandle }) => duplicateHandle), [true, true]);
+  assert.ok(expired.every((entry) => !("confirmationHash" in entry)));
+  assert.equal((await getInventory(db, [item.id], rollover))[0].availableStock, 5);
+});
+
+test("F-011 · BR-01: Kontaktvorbereitung und neuer Link reservieren nichts bis zur erneuten Bestätigung", async () => {
+  const created = new Date("2026-07-07T10:00:00Z");
+  const expiredAt = new Date("2026-07-08T10:00:00Z");
+  const item = await product("F-011 Bestand nach erneutem Kontakt", 7);
+  const customer = await db.customer.create({ data: {
+    name: "F-011 Testkundin", email: `${randomUUID()}@example.test`,
+  } });
+  const data = form({ customerId: String(customer.id), [`quantity-${item.id}`]: "3" });
+  const old = await createInstagramOrder(db, data, () => created);
+  assert.ok(old.token);
+  const oldOrder = await findInstagramOrder(db, old.token);
+  assert.ok(oldOrder);
+  const followUp = (await getExpiredRequests(db, expiredAt)).find(({ id }) => id === oldOrder.id);
+  assert.ok(followUp);
+  const message = followUpMessage(followUp.customer.name, followUp.id);
+  assert.match(message.body, /Möchtest du weiterhin bestellen\?/);
+  assert.ok(!followUpMailto(followUp.customer.email, message.subject, message.body).includes(old.token));
+  const again = await createInstagramOrder(db, data, () => expiredAt);
+  assert.ok(again.token && again.token !== old.token);
+  assert.equal((await getInventory(db, [item.id], expiredAt))[0].availableStock, 7);
+  assert.ok((await confirmInstagramOrder(db, old.token, form({}), () => expiredAt)).errors?.form);
+  assert.equal((await getInventory(db, [item.id], expiredAt))[0].availableStock, 7);
+
+  assert.ok((await confirmInstagramOrder(db, again.token, form({}), () => expiredAt)).message);
+  assert.equal((await getInventory(db, [item.id], expiredAt))[0].availableStock, 4);
+  const after = await findInstagramOrder(db, old.token);
+  assert.equal(after?.status, "PENDING");
+  assert.deepEqual(after?.confirmationExpiresAt, expiredAt);
+  assert.equal(after?.paymentDueAt, null);
+  const newOrder = await findInstagramOrder(db, again.token);
+  assert.equal(newOrder?.status, "CONFIRMED");
+  assert.deepEqual(newOrder?.paymentDueAt, new Date("2026-07-10T10:00:00Z"));
+});
+
+test("F-011 · Kontaktentwurf codiert Empfänger, bearbeiteten Betreff und Nachricht separat", () => {
+  const draft = followUpMailto("test+detail@example.test", "Rückfrage & Preis?\r\nZweite Zeile", "Hallo zusammen,\nDanke & Grüße!");
+  const url = new URL(draft);
+  assert.equal(decodeURIComponent(url.pathname), "test+detail@example.test");
+  assert.equal(url.searchParams.get("subject"), "Rückfrage & Preis?  Zweite Zeile");
+  assert.equal(url.searchParams.get("body"), "Hallo zusammen,\r\nDanke & Grüße!");
+  assert.equal(url.searchParams.size, 2);
+  assert.equal(instagramProfile("test.profil"), "https://www.instagram.com/test.profil/");
+  assert.equal(instagramProfile("../test"), undefined);
+  assert.equal(instagramProfile(".."), undefined);
 });
