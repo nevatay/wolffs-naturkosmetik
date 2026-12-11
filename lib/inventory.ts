@@ -99,6 +99,17 @@ export function berlinCalendarDate(now: Date) {
   return calendarDate(berlinDate.format(now))!;
 }
 
+const berlinOffset = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Berlin",
+  timeZoneName: "longOffset",
+});
+
+export function berlinMidnight(date: Date) {
+  // At UTC midnight Berlin still has the offset that applied at local midnight.
+  const offset = berlinOffset.formatToParts(date).find(({ type }) => type === "timeZoneName")!.value.slice(3);
+  return new Date(`${date.toISOString().slice(0, 10)}T00:00:00${offset}`);
+}
+
 export function clearanceQuantity(batch: { clearanceCandidate: boolean; availableQuantity: number }, availableStock: number) {
   return batch.clearanceCandidate ? Math.min(batch.availableQuantity, availableStock) : 0;
 }

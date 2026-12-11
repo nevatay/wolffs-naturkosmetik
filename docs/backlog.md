@@ -18,7 +18,7 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 | F-010 | **Mindestbestand anhand bisheriger Verkäufe festlegen.** Nina ruft für ein Produkt einen automatisch aus bisherigen Verkäufen abgeleiteten Mindestbestandsvorschlag auf und legt auf dieser Grundlage den individuellen Mindestbestand fest. | 3 | fertig | Bezug zu BR-02 · Produkt, Bestellung, Bestellposition |
 | F-011 | **Kundin nach abgelaufenem Bestätigungslink kontaktieren.** Nina findet die Anfrage mit dem abgelaufenen Link, nutzt eine E-Mail-Vorlage und nimmt über die vorgesehene Kontaktmöglichkeit erneut Kontakt zur Kundin auf. | 3 | fertig | Bezug zu BR-01 · Kunde, Bestellung |
 | F-012 | **Stammkundinnen automatisch über neue Chargen und Restposten informieren.** Die App benachrichtigt Stammkundinnen automatisch über neue Chargen und Restposten. | 3 | fertig | Bezug zu BR-03, BR-05 · Kunde, Produkt, Charge |
-| F-013 | **Kundenverhalten auswerten.** Nina ruft eine erweiterte Auswertung zum Kundenverhalten auf und betrachtet die Ergebnisse anhand der vorhandenen Bestelldaten. | 3 | offen | Bezug zu BR-05 · Kunde, Bestellung, Bestellposition |
+| F-013 | **Kundenverhalten auswerten.** Nina wählt Zeitraum und Kundengruppe, prüft Wiederkäufe, meistgekaufte Produkte und Verkaufskanäle und öffnet aus der sortierbaren Kundentabelle die bestehende Bestellhistorie. | 3 | fertig | Bezug zu BR-05 · Kunde, Bestellung, Bestellposition, Produkt, Rechnung, Zahlung |
 | F-014 | **Restpostenrabatt oder individuelle Verkaufsaktion auswählen.** Nina ruft Vorschläge für Restpostenrabatte und individuelle Verkaufsaktionen auf und entscheidet, welches Angebot sie daraus macht. | 3 | offen | Bezug zu BR-03 · Kunde, Produkt, Charge |
 
 ## Manuelle Tests für F-001
@@ -251,6 +251,18 @@ Am 11.12.2026 waren alle 48 automatisierten Tests, die Code- und Typprüfung und
 
 Der Prüfprozess erzeugte für Charge #5 automatisch eine Benachrichtigung. Der Testpostausgang zeigte sie mit der korrekten Empfängerin und Nachricht an.
 
+## Tests für F-013
+
+Am 11.12.2026 waren alle 49 automatisierten Tests, die Code- und Typprüfung und der Produktionsbuild mit Webpack erfolgreich.
+
+| Prüfung | Beobachtung |
+|---|---|
+| BR-05 · Bestellhistorie | Der Test prüfte alle vier Kanäle, Zeitgrenzen über den Wechsel zur Sommerzeit, Wiederkäufe, Kundengruppen und gespeicherte Stückpreise. Unbestätigte, unvollständig bezahlte oder gelieferte, stornierte und zurückgesendete Bestellungen wurden ausgeschlossen. |
+| Chromium · Auswertung und Bestellhistorie | Die Prüfung mit einer Datenbankkopie bestätigte Kennzahlen, Diagramme, Zeitraum- und Gruppenfilter, leere Ergebnisse, Sortierung in beiden Richtungen, Mobilansicht und den Sprung zur Bestellhistorie. Die Prüfsumme der Entwicklungsdatenbank blieb identisch. |
+| Manueller Test · Entwicklungsdatenbank | Die Auswertung ließ sich über „Kundenverhalten“ öffnen. Beim manuellen Test fielen die Next.js-Meldung „Blocking Route“ sowie fehlende Balken und zusammenstehende Produkt- und Kanalbeschriftungen auf. |
+| Next.js · Zeitberechnung | Die Seite wartet mit `connection()` auf eine Anfrage, bevor sie den aktuellen Zeitpunkt für die Auswertung ermittelt. Aufruf und Filterwechsel liefen im Turbopack-Entwicklungsmodus ohne Renderingfehler. |
+| Turbopack · Diagramme | Die Diagrammstile liegen im globalen Stylesheet und sind auf die Auswertung begrenzt. Chromium bestätigte bei 1280 und 375 Pixeln sichtbare Balken für positive Werte, eine sichtbare Grundlinie bei null sowie Abstand zwischen Beschriftung und Zahl. Die Prüfsumme der Entwicklungsdatenbank blieb identisch. |
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |
@@ -260,4 +272,4 @@ Der Prüfprozess erzeugte für Charge #5 automatisch eine Benachrichtigung. Der 
 | F-001, F-002, F-003 | Wer prüft Allergenangaben, wie wird die Prüfung dokumentiert und soll sie dauerhaft Voraussetzung für die verbindliche Bestellung sein? Wie werden mehrere relevante Allergene je Produkt und die zugehörigen Bestätigungen dokumentiert? Wie werden Kundinnen informiert, wenn ein korrigierter Hinweis eine bereits bestätigte Bestellung betrifft? |
 | F-001, F-004 | Wie werden Produktionsmengen und voraussichtliche Fertigstellungstermine für Nachproduktionen verwaltet? |
 | F-005 | Soll bei Instagram dauerhaft der Kundentyp zum Zeitpunkt der Anfrageerfassung gelten? Wie werden Kündigungsfristen für Wiederverkäufervereinbarungen gespeichert und überwacht? Welches Zahlungsziel gilt ohne anwendbare B2B-Vereinbarung? Wie bestätigen Wiederverkäufer ihre Identität vor einer öffentlichen Website-Nutzung? |
-| F-013 bis F-014 | Welche Verkaufsdaten fließen in Vorschläge für Rabatte und Aktionen ein? Welche Fragen sollen die Auswertungen zum Kundenverhalten beantworten? |
+| F-014 | Welche Verkaufsdaten fließen in Vorschläge für Rabatte und Aktionen ein? |

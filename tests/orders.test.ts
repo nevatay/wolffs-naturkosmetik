@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { PrismaClient } from "../generated/prisma/client";
+import { PrismaClient, type Prisma } from "../generated/prisma/client";
 import { checkTestNotifications } from "../lib/test-notifications";
 import { getExpiredRequests } from "../lib/expired-requests";
 import { followUpMailto, followUpMessage, instagramProfile } from "../lib/follow-up-message";
+import { getCustomerBehavior, sortCustomers } from "../lib/customer-behavior";
 import { getCustomerOrderHistory } from "../lib/customer-orders";
 import { bookFairSale } from "../lib/fair";
 import { bookDelivery } from "../lib/deliveries";
@@ -1536,4 +1537,86 @@ test("F-012 · BR-03 und BR-05: Testpostausgang reagiert auf Freigabe und Restpo
   const clearanceEntry = entries.find(({ event }) => event.batchId === restBatch.id);
   assert.match(clearanceEntry!.body, /16\.07\.2026/);
   assert.equal((await db.batch.findUniqueOrThrow({ where: { id: previewBatch.id } })).availableQuantity, 4);
+});
+
+test("F-013 · BR-05: Kaufhistorie zählt alle Kanäle und bewahrt vereinbarte Preise", async () => {
+  const soap = await product("Auswertung Seife", 0);
+  const balm = await product("Auswertung Balsam", 0);
+  const privateCustomer = await db.customer.create({ data: {
+    name: "Auswertung Privat", email: "behavior-private@example.test",
+  } });
+  const reseller = await db.customer.create({ data: {
+    name: "Auswertung Handel", email: "behavior-reseller@example.test", type: "RESELLER",
+  } });
+  const now = new Date("2040-04-15T10:00:00Z");
+  // 17 March 00:00 in Berlin opens the 30-day window, which crosses the clock change.
+  const boundary = new Date("2040-03-16T23:00:00Z");
+  const recent = new Date("2040-04-10T09:00:00Z");
+  async function purchase(overrides: Partial<Prisma.OrderUncheckedCreateInput> = {}) {
+    await db.order.create({ data: {
+      requestId: randomUUID(), customerId: privateCustomer.id, channel: "WEBSITE",
+      orderedAt: new Date("2040-01-01T10:00:00Z"), confirmedAt: recent, status: "CONFIRMED",
+      positions: { create: { productId: soap.id, quantity: 2, deliveredQuantity: 2, unitPriceCents: 500, priceType: "B2C", openQuantity: 0 } },
+      invoice: { create: {
+        issuedAt: recent, dueAt: recent, dueByDay: false, totalCents: BigInt(1000),
+        payments: { create: [400, 600].map((amount) => ({
+          requestId: randomUUID(), receivedOn: recent, amountCents: BigInt(amount), method: "CASH" as const,
+        })) },
+      } },
+      ...overrides,
+    } });
+  }
+
+  await purchase({ confirmedAt: boundary });
+  await purchase({ channel: "INSTAGRAM" });
+  await purchase({ channel: "EMAIL", confirmedAt: now, positions: { create: [
+    { productId: soap.id, quantity: 1, deliveredQuantity: 1, unitPriceCents: 700, priceType: "LOYALTY", openQuantity: 0 },
+    { productId: balm.id, quantity: 1, deliveredQuantity: 1, unitPriceCents: 300, priceType: "CLEARANCE", openQuantity: 0 },
+  ] } });
+  await purchase({ customerId: reseller.id, channel: "FAIR",
+    positions: { create: { productId: balm.id, quantity: 2, deliveredQuantity: 2, unitPriceCents: 2000, priceType: "B2B", openQuantity: 0 } },
+    invoice: { create: {
+      issuedAt: recent, dueAt: recent, dueByDay: false, totalCents: BigInt(4000),
+      payments: { create: {
+        requestId: randomUUID(), receivedOn: recent, amountCents: BigInt(4000), method: "CASH",
+      } },
+    } },
+  });
+  await purchase({ confirmedAt: new Date(boundary.getTime() - 1) });
+  await purchase({ confirmedAt: new Date(now.getTime() + 1) });
+  await purchase({ status: "PENDING", confirmedAt: null });
+  await purchase({ invoice: undefined });
+  await purchase({ invoice: { create: {
+    issuedAt: recent, dueAt: recent, dueByDay: false, totalCents: BigInt(1000),
+    payments: { create: {
+      requestId: randomUUID(), receivedOn: recent, amountCents: BigInt(999), method: "CASH",
+    } },
+  } } });
+  await purchase({ positions: { create: { productId: soap.id, quantity: 2, deliveredQuantity: 1, unitPriceCents: 500, priceType: "B2C", openQuantity: 1 } } });
+  for (const reason of ["CANCELLED", "RETURNED"] as const) {
+    await purchase({ loyaltyExclusion: { create: { reason, recordedAt: now } } });
+  }
+  await db.product.update({ where: { id: soap.id }, data: { priceCents: 9999 } });
+
+  const report = await getCustomerBehavior(db, 30, undefined, now);
+  assert.equal(report.orderCount, 4);
+  assert.equal(report.customers.length, 2);
+  assert.equal(report.repeatCustomers, 1);
+  assert.deepEqual(report.channels.map(({ count }) => count), [1, 1, 1, 1]);
+  assert.deepEqual(report.products.map(({ id, count }) => [id, count]), [[soap.id, 5], [balm.id, 3]]);
+  const [privateRow, resellerRow] = sortCustomers(report.customers, "orders", true);
+  assert.deepEqual([privateRow.id, privateRow.orders, privateRow.recent, privateRow.value],
+    [privateCustomer.id, 3, now, BigInt(3000)]);
+  assert.equal(resellerRow.value, BigInt(4000));
+  assert.equal(sortCustomers(report.customers, "value", true)[0].id, reseller.id);
+  assert.equal(sortCustomers(report.customers, "recent", true)[0].id, privateCustomer.id);
+  assert.equal(sortCustomers(report.customers, "name", false)[0].id, reseller.id);
+  assert.equal((await getCustomerBehavior(db, 30, "RESELLER", now)).orderCount, 1);
+  assert.equal((await getCustomerBehavior(db, 90, "PRIVATE", now)).orderCount, 4);
+  assert.equal((await getCustomerBehavior(db, 365, undefined, now)).orderCount, 5);
+
+  const empty = await getCustomerBehavior(db, 30, undefined, new Date("2041-01-01T00:00:00Z"));
+  assert.equal(empty.orderCount, 0);
+  assert.equal(empty.repeatCustomers, 0);
+  assert.deepEqual(empty.customers, []);
 });

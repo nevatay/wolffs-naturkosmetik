@@ -87,3 +87,27 @@ tbody tr:hover { background: #f4f4e9; }
 
 .overdue-badge { background: #f7e1d9; color: #922e23; }
 .payments tr > :nth-child(2) { text-align: left; }
+
+.customer-behavior { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+.customer-behavior h1 { margin-bottom: .6rem; }
+.customer-behavior-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
+.customer-behavior-filters > div { flex: 1 1 12rem; margin-bottom: 0; }
+.customer-behavior-filters > p { flex: 1 0 100%; margin: 0; }
+.customer-behavior-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.25rem; }
+.customer-behavior-metrics dt { color: var(--muted); font-weight: 650; }
+.customer-behavior-metrics dd:first-of-type {
+  color: var(--green);
+  font-size: 2rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.customer-behavior-bars { display: grid; gap: .85rem; margin-top: 1rem; }
+.customer-behavior-bar-label { display: flex; justify-content: space-between; gap: 1rem; font-variant-numeric: tabular-nums; }
+.customer-behavior-bar-label span { overflow-wrap: anywhere; }
+.customer-behavior-track { height: .6rem; margin-top: .3rem; background: #e8eee1; border-radius: 999px; overflow: hidden; }
+.customer-behavior-bar { height: 100%; background: var(--green); border-radius: inherit; }
+.customer-behavior-table tr > :not(:first-child) { text-align: right; }
+.customer-behavior-table a { color: var(--green); text-decoration: underline; text-underline-offset: .2em; }
+.customer-behavior-table thead a { display: inline-flex; align-items: center; gap: .25rem; }
+.customer-behavior-table tbody th { white-space: normal; min-width: 10rem; overflow-wrap: anywhere; }
+.customer-behavior-table tbody th div { font-weight: 400; }

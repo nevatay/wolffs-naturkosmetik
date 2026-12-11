@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Boxes, Receipt, Leaf, Store, ShoppingBag, Truck, Users, HeartHandshake } from "lucide-react";
+import { Boxes, Receipt, Leaf, Store, ShoppingBag, Truck, Users, HeartHandshake, ChartNoAxesColumnIncreasing } from "lucide-react";
 
-export function Header({ active }: { active: "inventory" | "order" | "instagram" | "delivery" | "invoice" | "sales" | "loyalty" }) {
+export function Header({ active }: { active: "inventory" | "order" | "instagram" | "delivery" | "invoice" | "sales" | "loyalty" | "behavior" }) {
   return (
     <header className="topbar">
       <div className="shell topbar-inner">
@@ -27,6 +27,9 @@ export function Header({ active }: { active: "inventory" | "order" | "instagram"
           </Link>
           <Link href="/rechnungen" aria-current={active === "invoice" ? "page" : undefined}>
             <Receipt size={17} aria-hidden="true" /> Rechnungen
+          </Link>
+          <Link href="/kundenverhalten" aria-current={active === "behavior" ? "page" : undefined}>
+            <ChartNoAxesColumnIncreasing size={17} aria-hidden="true" /> Kundenverhalten
           </Link>
         </nav>
       </div>
