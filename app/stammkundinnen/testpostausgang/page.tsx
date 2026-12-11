@@ -33,7 +33,10 @@ export default async function TestOutboxPage({ searchParams }: {
     <Header active="loyalty" />
     <main className="shell dashboard">
       <h1>Testpostausgang</h1>
-      <p className="muted">Lokale E-Mail-Vorschau ohne echten Versand.</p>
+      <section className="panel" aria-labelledby="outbox-mode">
+        <h2 id="outbox-mode">Lokale E-Mail-Vorschauen</h2>
+        <p className="muted mt-2">Der Prüfprozess erstellt Testnachrichten für aktive Stammkundinnen. Die App speichert sie hier, ohne sie zu versenden.</p>
+      </section>
       <Link prefetch={false} className="checkout-link" href="/stammkundinnen">Zurück zu Stammkundinnen</Link>
       {entries.length ? <ul className="mt-4 space-y-4">
         {entries.map((entry) => <li key={entry.id} className="panel stock">
@@ -46,7 +49,11 @@ export default async function TestOutboxPage({ searchParams }: {
           <p className="mt-4 whitespace-pre-wrap break-words">{entry.body}</p>
         </li>)}
       </ul> : <section className="panel empty mt-4">
-        <p>{state ? "Derzeit gibt es keine Testnachrichten." : "Der Prüfprozess wurde noch nicht gestartet."}</p>
+        <p>{state ? "Derzeit gibt es keine Testnachrichten." : "Der erste Prüflauf steht noch aus."}</p>
+        <p className="muted">
+          {state ? "Lade diese Seite nach dem nächsten Prüflauf neu."
+            : <>Starte den Prüfprozess im Projektordner mit <code>npm run notifications:watch</code> und lade diese Seite neu.</>}
+        </p>
       </section>}
       {pages > 1 && <nav className="mt-4 flex flex-wrap items-center gap-4" aria-label="Seiten des Testpostausgangs">
         {page > 1 && <Link prefetch={false} className="checkout-link" href={`?seite=${page - 1}`} rel="prev">Zurück</Link>}

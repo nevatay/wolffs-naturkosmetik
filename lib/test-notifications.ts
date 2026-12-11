@@ -15,7 +15,8 @@ export async function checkTestNotifications(db: PrismaClient, now = new Date())
       ON CONFLICT(id) DO NOTHING
     `;
     const { startedAt } = await tx.testNotificationProcess.findUniqueOrThrow({ where: { id: 1 } });
-    const inventory = await getInventory(tx, undefined, now);
+    const inventory = (await getInventory(tx, undefined, now))
+      .filter(({ allergenStatus }) => allergenStatus !== "UNREVIEWED");
     const handled = await tx.testNotificationEvent.findMany({ select: { batchId: true, kind: true } });
     const handledKeys = new Set(handled.map(({ batchId, kind }) => `${batchId}:${kind}`));
     const candidates = inventory.flatMap((product) => product.batches.flatMap((batch) => {

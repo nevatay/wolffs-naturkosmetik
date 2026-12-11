@@ -17,7 +17,7 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 | F-009 | **Stammkundinnen erkennen und Vorteile gewähren.** Die App zeigt Nina Privatkundinnen mit vier oder fünf anrechenbaren Bestellungen in den letzten 365 Tagen und vergibt ab sechs automatisch den Stammkundinnenstatus. Es zählen vollständig bezahlte und abgeschlossene Bestellungen ohne Storno oder Rücksendung. Nach Unterschreiten der Schwelle gilt der Status noch 30 Tage und endet anschließend automatisch, sofern Nina ihn in einem begründeten Ausnahmefall nicht manuell verlängert hat. Mit aktivem Status erhält die Kundin 10 % Treuerabatt, 24 Stunden früher Zugang zu neuen Chargen und vorrangige Informationen über Restposten. | 2 | fertig | BR-05 · Kunde, Bestellung, Bestellposition, Rechnung, Zahlung, Produkt, Charge |
 | F-010 | **Mindestbestand anhand bisheriger Verkäufe festlegen.** Nina ruft für ein Produkt einen automatisch aus bisherigen Verkäufen abgeleiteten Mindestbestandsvorschlag auf und legt auf dieser Grundlage den individuellen Mindestbestand fest. | 3 | fertig | Bezug zu BR-02 · Produkt, Bestellung, Bestellposition |
 | F-011 | **Kundin nach abgelaufenem Bestätigungslink kontaktieren.** Nina findet die Anfrage mit dem abgelaufenen Link, nutzt eine E-Mail-Vorlage und nimmt über die vorgesehene Kontaktmöglichkeit erneut Kontakt zur Kundin auf. | 3 | fertig | Bezug zu BR-01 · Kunde, Bestellung |
-| F-012 | **Stammkundinnen automatisch über neue Chargen und Restposten informieren.** Die App benachrichtigt Stammkundinnen automatisch über neue Chargen und Restposten. | 3 | fertig | Bezug zu BR-03, BR-05 · Kunde, Produkt, Charge |
+| F-012 | **Benachrichtigungsvorschauen für Stammkundinnen prüfen.** Ein lokaler Prozess erstellt automatisch Vorschauen für neue Chargen, Vorabzugang und Restposten. Nina prüft Empfängerin und Nachricht im geschützten Testpostausgang. Produktiver Versand ist eine spätere Erweiterung. | 3 | fertig | Bezug zu BR-03, BR-05 · Kunde, Produkt, Charge |
 | F-013 | **Kundenverhalten auswerten.** Nina wählt Zeitraum und Kundengruppe, prüft Wiederkäufe, meistgekaufte Produkte und Verkaufskanäle und öffnet aus der sortierbaren Kundentabelle die bestehende Bestellhistorie. | 3 | fertig | Bezug zu BR-05 · Kunde, Bestellung, Bestellposition, Produkt, Rechnung, Zahlung |
 | F-014 | **Restpostenrabatt oder individuelle Verkaufsaktion auswählen.** Nina prüft Rabattvorschläge für frei verkäufliche Restposten und wählt bei Bedarf eine Kundin anhand ihrer Kaufhistorie aus. Sie passt den Rabatt an, kopiert ein persönliches Angebot oder bucht den Verkauf über das vorausgefüllte Formular. | 3 | fertig | Bezug zu BR-02, BR-03, BR-05 · Kunde, Bestellung, Bestellposition, Produkt, Charge, Rechnung, Zahlung |
 
@@ -269,6 +269,16 @@ Am 11.12.2026 waren alle 48 automatisierten Tests, die Code- und Typprüfung und
 ### Manueller Test mit einer Kopie der Entwicklungsdatenbank
 
 Der Prüfprozess erzeugte für Charge #5 automatisch eine Benachrichtigung. Der Testpostausgang zeigte sie mit der korrekten Empfängerin und Nachricht an.
+
+### Nachprüfung des lokalen Lieferumfangs
+
+| Prüfung | Beobachtung |
+|---|---|
+| Verkaufbare Ware und Empfängerinnen | Der Regressionstest bestätigte, dass abgelaufene, vollständig reservierte und wegen ungeprüfter Allergene gesperrte Ware keine Vorschau auslöst. Nach der Allergenfreigabe entstanden die passenden Vorschauen für aktive Stammkundinnen. Nachfrist, Verlängerung und verstrichener Vorabzugang wurden weiterhin geprüft. |
+| Automatischer Minutenlauf auf einer Datenbankkopie | Ohne geöffnete App-Seite erstellte der laufende Prozess Vorschauen für eine reguläre Charge, eine Vorabcharge und einen neu verfügbaren Restposten. Der Altbestand und die inaktive Testkundin lösten keine Vorschau aus. Parallele Prüfläufe nach einem Neustart erzeugten keine Duplikate. |
+| Chromium · Testpostausgang | Ohne Anmeldung war der Bereich gesperrt. Mit Anmeldung waren Empfängerin, Betreff, Inhalt, Anlass und Erstellungszeit sichtbar. Die Seite kennzeichnete die Einträge als lokale Vorschauen. Der Test verwendete synthetische Kontaktdaten und lokalen Betrieb. |
+| Gesamtprüfung | Alle 62 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. Die ursprüngliche Datenbank blieb unverändert. |
+| Manueller Test auf einer separaten Datenbankkopie | Die Anmeldung leitete in der lokalen Testinstanz zum geschützten Testpostausgang weiter. Die automatisch erzeugte Vorschau war sichtbar. Nach erneutem Laden blieb es bei einem Eintrag. |
 
 ## Tests für F-013
 

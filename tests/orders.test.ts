@@ -1492,6 +1492,9 @@ test("F-012 · BR-03 und BR-05: Testpostausgang reagiert auf Freigabe und Restpo
   const regular = await product("F-012 reguläre Charge", 0);
   const reserved = await product("F-012 reservierte Charge", 0);
   const missedPreview = await product("F-012 verpasste Vorabcharge", 0);
+  const unreviewed = await product("F-012 ungeprüfte Charge", 0);
+  const expired = await product("F-012 abgelaufene Charge", 0);
+  await db.product.update({ where: { id: unreviewed.id }, data: { allergenStatus: "UNREVIEWED" } });
 
   const active = await loyaltyCustomer();
   const grace = await loyaltyCustomer();
@@ -1530,12 +1533,16 @@ test("F-012 · BR-03 und BR-05: Testpostausgang reagiert auf Freigabe und Restpo
   const regularBatch = await db.batch.findFirstOrThrow({ where: { productId: regular.id } });
   assert.deepEqual(regularBatch.bookedAt, bookedAt);
   const held = await addBatch(reserved.id, "2026-08-01", { bookedAt });
+  const unreviewedBatch = await addBatch(unreviewed.id, "2026-06-22", { bookedAt });
+  const expiredBatch = await addBatch(expired.id, "2026-06-14", { bookedAt });
   const reservation = await submitWebsiteOrder(db, checkout([[reserved.id, 4]]), () => bookedAt);
   assert.ok(reservation.order);
 
   const notifications = () => db.testNotification.findMany({
     where: {
-      event: { batchId: { in: [oldBatch.id, restBatch.id, previewBatch.id, regularBatch.id, held.id, missedBatch.id] } },
+      event: { batchId: { in: [
+        oldBatch.id, restBatch.id, previewBatch.id, regularBatch.id, held.id, missedBatch.id, unreviewedBatch.id, expiredBatch.id,
+      ] } },
       customerId: { in: [active.id, grace.id, extended.id, inactive.id, reseller.id] },
     },
     include: { event: true }, orderBy: { id: "asc" },
@@ -1568,12 +1575,18 @@ test("F-012 · BR-03 und BR-05: Testpostausgang reagiert auf Freigabe und Restpo
     .map(({ customerId }) => customerId).sort((a, b) => a - b);
   assert.deepEqual(recipients(previewBatch.id), [active.id, grace.id, extended.id]);
   assert.deepEqual(recipients(restBatch.id), [active.id, grace.id]);
-  for (const id of [oldBatch.id, missedBatch.id, held.id]) assert.deepEqual(recipients(id), []);
+  for (const id of [oldBatch.id, missedBatch.id, held.id, unreviewedBatch.id, expiredBatch.id]) assert.deepEqual(recipients(id), []);
   const previewEntry = entries.find(({ event }) => event.batchId === previewBatch.id);
   assert.match(previewEntry!.body, /16\.06\.2026, 12:00 Uhr/);
   const clearanceEntry = entries.find(({ event }) => event.batchId === restBatch.id);
   assert.match(clearanceEntry!.body, /16\.07\.2026/);
   assert.equal((await db.batch.findUniqueOrThrow({ where: { id: previewBatch.id } })).availableQuantity, 4);
+  await db.product.update({ where: { id: unreviewed.id }, data: { allergenStatus: "NONE" } });
+  await checkTestNotifications(db, clearanceAt);
+  const newlyEligible = (await notifications()).filter(({ event }) => event.batchId === unreviewedBatch.id);
+  assert.deepEqual(new Set(newlyEligible.map(({ event }) => event.kind)), new Set(["NEW_BATCH", "CLEARANCE"]));
+  assert.equal(newlyEligible.length, 4);
+  assert.ok(newlyEligible.every(({ customerId }) => customerId === active.id || customerId === grace.id));
 });
 
 test("F-013 · BR-05: Kaufhistorie zählt alle Kanäle und bewahrt vereinbarte Preise", async () => {
