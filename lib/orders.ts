@@ -85,10 +85,16 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData, clock
         create: { name, email },
         update: { email },
       });
-      const include = { positions: { include: { product: { select: { name: true } } } } } as const;
+      const include = {
+        positions: { include: { product: { select: { name: true } } } },
+        loyaltyExclusion: { select: { reason: true } },
+      } as const;
       let order = await tx.order.findUnique({ where: { requestId }, include });
       if (order && order.customerId !== customer.id) {
         throw new CheckoutValidation({ form: "Bitte lade die Bestellseite neu." });
+      }
+      if (order?.loyaltyExclusion?.reason === "CANCELLED") {
+        throw new CheckoutValidation({ form: "Diese Bestellung wurde storniert. Lade die Bestellseite für eine neue Bestellung neu." });
       }
 
       const now = clock();

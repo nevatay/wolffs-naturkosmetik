@@ -17,7 +17,7 @@ export function OrderHistory({ customerName, orders }: {
       <ol>
         {orders.map((order) => {
           const confirmed = order.status === "CONFIRMED";
-          const deliveryAnchor = order.deliveryStatus === "Lieferung offen" ? "order" : "history";
+          const deliveryAnchor = order.positions.some(({ deliveredQuantity }) => deliveredQuantity > 0) ? "history" : "order";
           return (
             <li key={order.id} className="checkout-product mt-4">
               <article aria-labelledby={`customer-order-${order.id}`}>
@@ -61,7 +61,7 @@ export function OrderHistory({ customerName, orders }: {
                   ))}</tbody>
                 </table></div>
                 {confirmed && <a className="checkout-link" href={`/auslieferung#${deliveryAnchor}-${order.id}`}>
-                  {deliveryAnchor === "history" ? "Lieferverlauf ansehen" : "Zur Auslieferung"}
+                  {deliveryAnchor === "history" ? "Lieferverlauf ansehen" : order.orderStatus === "Storniert" ? "Storno ansehen" : "Zur Auslieferung"}
                 </a>}
               </article>
             </li>

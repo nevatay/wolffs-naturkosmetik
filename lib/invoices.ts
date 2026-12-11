@@ -46,9 +46,12 @@ export async function createInvoice(
     if (!confirmed.count) return { errors: { form: "Nur bestätigte Bestellungen können abgerechnet werden." } };
 
     const order = await tx.order.findUniqueOrThrow({
-      where: { id: orderId }, include: { invoice: true, positions: true },
+      where: { id: orderId }, include: { invoice: true, positions: true, loyaltyExclusion: true },
     });
     if (order.invoice) return { message: "Rechnung erstellt." };
+    if (order.loyaltyExclusion?.reason === "CANCELLED") {
+      return { errors: { form: "Diese Bestellung wurde storniert. Eine neue Rechnung ist gesperrt." } };
+    }
 
     const dueByDay = order.paymentDueAt === null;
     const dueAt = order.paymentDueAt ?? calendarDate(field(data, "dueOn"));

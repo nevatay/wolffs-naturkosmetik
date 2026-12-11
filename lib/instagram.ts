@@ -10,6 +10,7 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 const validToken = (token: string) => /^[\w-]{43}$/.test(token);
 const orderDetails = {
   positions: { include: { product: { select: { id: true, name: true, allergenInfo: true, allergenStatus: true } } } },
+  loyaltyExclusion: { select: { reason: true } },
 } as const;
 
 export async function saveCustomer(db: PrismaClient, data: FormData): Promise<FormState> {
@@ -127,6 +128,9 @@ export async function confirmLinkedOrder(
       const order = await tx.order.findUnique({ where: { confirmationHash }, include: orderDetails });
       const confirmedAt = clock();
       if (!order || linkExpired(order.confirmationExpiresAt, confirmedAt)) return { errors: invalid };
+      if (order.loyaltyExclusion?.reason === "CANCELLED") {
+        return { errors: { form: "Diese Bestellung wurde storniert." } };
+      }
       if (order.status === "CONFIRMED") return { message: "Bestellung bestätigt." };
       if (!order.instagramCustomerType) throw new Error("Kundentyp der Anfrage fehlt.");
 

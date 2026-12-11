@@ -19,5 +19,10 @@ export async function saveExtension(_state: FormState, data: FormData) {
 }
 
 export async function saveExclusion(_state: FormState, data: FormData) {
-  return save(excludeLoyaltyOrder, data);
+  const result = await save(excludeLoyaltyOrder, data);
+  if (!result.errors) {
+    for (const path of ["/", "/auslieferung", "/rechnungen", "/kundenverhalten"]) revalidatePath(path);
+    if (data.get("reason") === "CANCELLED") revalidatePath("/bestaetigen/[token]", "page");
+  }
+  return result;
 }

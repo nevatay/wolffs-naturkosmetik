@@ -44,6 +44,10 @@ export async function bookDelivery(
         }
         return { message: "Lieferung gebucht." };
       }
+      const exclusion = await tx.loyaltyExclusion.findUnique({ where: { orderId } });
+      if (exclusion?.reason === "CANCELLED") {
+        throw new DeliveryValidation({ form: "Diese Bestellung wurde storniert. Eine weitere Lieferung ist gesperrt." });
+      }
 
       const positions = await tx.orderPosition.findMany({
         where: { orderId, id: { in: [...quantities.keys()] } },

@@ -96,7 +96,7 @@ export default async function LoyaltyPage({ searchParams }: {
           <p className="muted">{selected.count} anrechenbare Bestellungen in den letzten 365 Tagen</p>
           <Link className="checkout-link" href={`/instagram?customer=${selected.customer.id}#kundenauswahl`}>Kundenhistorie öffnen</Link>
           <div className="forms-grid mt-4">
-            {selected.active && <ExtensionForm key={selected.customer.id} customerId={selected.customer.id} />}
+            {selected.active && <ExtensionForm key={`extension-${selected.customer.id}`} customerId={selected.customer.id} />}
             {selected.customer.orders.length > 0 &&
               <ExclusionForm key={selected.customer.id} orders={selected.customer.orders
                 .filter(({ loyaltyExclusion }) => !loyaltyExclusion)

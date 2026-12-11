@@ -52,11 +52,17 @@ export async function bookFairSale(
     const customer = await tx.customer.findUnique({ where: { id: customerId } });
     if (!customer) return { errors: { customerId: "Dieser Kundeneintrag wurde nicht gefunden." } };
 
-    const include = { positions: { include: { product: { select: { name: true } } } } } as const;
+    const include = {
+      positions: { include: { product: { select: { name: true } } } },
+      loyaltyExclusion: { select: { reason: true } },
+    } as const;
     let order = await tx.order.findUnique({ where: { requestId }, include });
     if (order && (order.channel !== "FAIR" || order.customerId !== customerId
       || order.positions.some((position) => (position.priceType === "CLEARANCE") !== clearance))) {
       return { errors: { form: "Bitte lade die Erfassung neu." } };
+    }
+    if (order?.loyaltyExclusion?.reason === "CANCELLED") {
+      return { errors: { form: "Diese Bestellung wurde storniert. Lade die Erfassung für eine neue Bestellung neu." } };
     }
 
     if (order && clearance) {

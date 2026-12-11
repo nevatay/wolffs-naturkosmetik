@@ -100,14 +100,22 @@ export async function excludeLoyaltyOrder(db: PrismaClient, data: FormData, now 
   return db.$transaction(async (tx): Promise<FormState> => {
     await tx.$executeRaw`UPDATE "Order" SET id = id WHERE id = ${orderId}`;
     const order = await tx.order.findUnique({
-      where: { id: orderId, status: "CONFIRMED", customer: { type: "PRIVATE" } },
-      include: { loyaltyExclusion: true },
+      where: { id: orderId, status: "CONFIRMED", ...(reason === "RETURNED" ? { customer: { type: "PRIVATE" } } : {}) },
+      include: {
+        loyaltyExclusion: true,
+        positions: { select: { quantity: true, deliveredQuantity: true } },
+      },
     });
     if (!order) return { errors: { form: "Diese Bestellung kann hier nicht gekennzeichnet werden." } };
     if (order.loyaltyExclusion && order.loyaltyExclusion.reason !== reason) {
       return { errors: { form: "Für diese Bestellung wurde bereits ein Grund erfasst." } };
     }
-    if (!order.loyaltyExclusion) await tx.loyaltyExclusion.create({ data: { orderId, reason, recordedAt: now } });
-    return { message: "Bestellung von der Treuezählung ausgeschlossen." };
+    if (!order.loyaltyExclusion) {
+      if (reason === "CANCELLED" && order.positions.every(({ quantity, deliveredQuantity }) => quantity === deliveredQuantity)) {
+        return { errors: { form: "Diese Bestellung ist vollständig ausgeliefert. Verwende bei einer Rückgabe den Rücksendungsablauf." } };
+      }
+      await tx.loyaltyExclusion.create({ data: { orderId, reason, recordedAt: now } });
+    }
+    return { message: reason === "CANCELLED" ? "Bestellung storniert." : "Bestellung von der Treuezählung ausgeschlossen." };
   });
 }

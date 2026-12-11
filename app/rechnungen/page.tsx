@@ -40,6 +40,7 @@ async function InvoiceList() {
       id: true, channel: true, paymentDueAt: true, orderedAt: true,
       customer: { select: { name: true } },
       positions: { select: { quantity: true, unitPriceCents: true } },
+      loyaltyExclusion: { select: { reason: true } },
       invoice: { include: { payments: { orderBy: [{ receivedOn: "desc" }, { id: "desc" }] } } },
     },
   });
@@ -55,6 +56,7 @@ async function InvoiceList() {
       )}
       {orders.map((order) => {
         const { invoice } = order;
+        const cancelled = order.loyaltyExclusion?.reason === "CANCELLED";
         const paid = invoice?.payments.reduce((sum, payment) => sum + payment.amountCents, BigInt(0)) ?? BigInt(0);
         const balance = invoice && invoiceBalance(invoice, paid, now);
         const due = invoice?.dueAt ?? order.paymentDueAt;
@@ -69,19 +71,20 @@ async function InvoiceList() {
                   {salesChannelLabel[order.channel]} · {timestamp.format(order.orderedAt)}
                 </p>
               </div>
-              {balance && (
+              {(balance || cancelled) && (
                 <div className="flex flex-wrap gap-2 self-start">
-                  <span className={balance.status === "bezahlt" ? "badge delivered-badge" : "badge"}>{balance.status}</span>
-                  {balance.overdue && <span className="badge overdue-badge">überfällig</span>}
+                  {cancelled && <span className="badge overdue-badge">Bestellung storniert</span>}
+                  {balance && <span className={balance.status === "bezahlt" ? "badge delivered-badge" : "badge"}>{balance.status}</span>}
+                  {balance?.overdue && <span className="badge overdue-badge">überfällig</span>}
                 </div>
               )}
             </div>
-            <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 tabular-nums">
+            {(!cancelled || invoice) && <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 tabular-nums">
               {invoice && <div><dt className="muted">Erstellt am</dt><dd>{timestamp.format(invoice.issuedAt)}</dd></div>}
               <div><dt className="muted">Gesamtbetrag</dt><dd>{formatEuros(invoice?.totalCents ?? invoiceTotal(order.positions))}</dd></div>
               {due && <div><dt className="muted">Fällig am</dt><dd>{(invoice?.dueByDay ? date : timestamp).format(due)}</dd></div>}
               {balance && <div><dt className="muted">Offener Betrag</dt><dd className="font-semibold">{formatEuros(balance.remainingCents)}</dd></div>}
-            </dl>
+            </dl>}
             {invoice && balance ? (
               <>
                 {invoice.payments.length > 0 && (
@@ -102,10 +105,11 @@ async function InvoiceList() {
                   </section>
                 )}
                 {balance.remainingCents > BigInt(0) && (
-                  <PaymentForm invoiceId={invoice.id} requestId={randomUUID()} today={today} methods={paymentMethods} />
+                  <PaymentForm invoiceId={invoice.id} requestId={randomUUID()} today={today} methods={paymentMethods} cancelled={cancelled} />
                 )}
               </>
-            ) : <CreateInvoiceForm orderId={order.id} needsDueDate={!due} />}
+            ) : cancelled ? <p className="muted mt-3">Für diese Bestellung ist die Rechnungserstellung gesperrt.</p>
+              : <CreateInvoiceForm orderId={order.id} needsDueDate={!due} />}
           </article>
         );
       })}

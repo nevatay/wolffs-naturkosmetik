@@ -22,6 +22,12 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ t
       <section className="panel empty"><p>Dieser Link ist ungültig oder abgelaufen.</p></section>
     </main>;
   }
+  if (order.loyaltyExclusion?.reason === "CANCELLED") {
+    return <main className="shell dashboard checkout">
+      <h1>Bestellung storniert</h1>
+      <section className="panel empty"><p>Zu dieser Bestellung steht keine weitere Lieferung aus.</p></section>
+    </main>;
+  }
 
   const confirmed = order.status === "CONFIRMED";
   const stock = confirmed ? await getInventory(db, order.positions.map((line) => line.productId)) : [];

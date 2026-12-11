@@ -2,6 +2,23 @@
 
 import { useActionState } from "react";
 import { deliverAction } from "./actions";
+import { saveExclusion } from "../stammkundinnen/actions";
+
+export function CancelOrderForm({ orderId }: { orderId: number }) {
+  const [state, action, pending] = useActionState(saveExclusion, {});
+  return (
+    <details className="checkout-product mt-4">
+      <summary className="cursor-pointer">Stornierung</summary>
+      <form action={action} className="mt-3">
+        <input type="hidden" name="orderId" value={orderId} />
+        <input type="hidden" name="reason" value="CANCELLED" />
+        <p className="muted">Die restliche Ware wird freigegeben. Weitere Lieferungen und neue Rechnungen werden gesperrt.</p>
+        <button disabled={pending}>{pending ? "Wird storniert …" : "Restmenge stornieren"}</button>
+        {state.errors?.form && <p className="error" role="alert">{state.errors.form}</p>}
+      </form>
+    </details>
+  );
+}
 
 type Line = {
   id: number;

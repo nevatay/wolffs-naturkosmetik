@@ -182,7 +182,7 @@ export async function getInventory(db: Pick<PrismaClient, "product">, productIds
     include: {
       batches: { orderBy: [{ bestBefore: "asc" }, { id: "asc" }] },
       positions: {
-        where: { order: { status: "CONFIRMED" } },
+        where: { order: { status: "CONFIRMED", NOT: { loyaltyExclusion: { reason: "CANCELLED" } } } },
         orderBy: [{ order: { confirmedAt: "asc" } }, { orderId: "asc" }],
         select: { id: true, quantity: true, openQuantity: true, deliveredQuantity: true, priceType: true },
       },

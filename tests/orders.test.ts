@@ -1252,8 +1252,11 @@ test("F-009 · BR-05: Storno und Rücksendung zählen ab Erfassung nicht mehr, e
   const customer = await loyaltyCustomer();
   const item = await product("Treueausschlüsse", 0);
   const orders = await Promise.all(Array.from({ length: 6 }, () => loyaltyOrder(customer.id, item.id, loyaltyAt(-20))));
+  // An older version allowed a cancellation marker after full delivery.
+  await db.loyaltyExclusion.create({
+    data: { orderId: orders[0].id, reason: "CANCELLED", recordedAt: loyaltyAt(-4) },
+  });
   const cancel = form({ orderId: String(orders[0].id), reason: "CANCELLED" });
-  assert.ok((await excludeLoyaltyOrder(db, cancel, loyaltyAt(-4))).message);
   assert.ok((await excludeLoyaltyOrder(db, cancel, loyaltyAt(-3))).message);
   assert.equal((await loyaltyEntry(customer.id, loyaltyAt(-3))).graceEnd?.getTime(), loyaltyAt(26).getTime());
   await loyaltyOrder(customer.id, item.id, loyaltyAt(-2));
@@ -1693,4 +1696,99 @@ test("F-014 · BR-05: Angebote priorisieren Stammkundinnen und frühere Käufe d
   assert.deepEqual((await getSalesRecommendations(db, soap.id, now)).map(({ id, loyal, recent }) => [id, loyal, recent]),
     [[loyal.id, true, boundary], [recent.id, false, now], [older.id, false, boundary]]);
   assert.deepEqual((await getSalesRecommendations(db, balm.id, now)).map(({ id }) => id), [other.id]);
+});
+
+test("F-009 · Storno gibt Bestand frei und sperrt alte Liefer- und Rechnungsformulare", async () => {
+  const item = await product("Stornobestand", 3);
+  const data = checkout([[item.id, 5]]);
+  const orderId = (await submitWebsiteOrder(db, data)).order!.id;
+  const order = await db.order.findUniqueOrThrow({ where: { id: orderId }, include: { positions: true } });
+  const position = order.positions[0];
+  const inventory = async () => (await getInventory(db, [item.id]))[0];
+  const cancellation = form({ orderId: String(orderId), reason: "CANCELLED" });
+  assert.equal((await inventory()).reservedStock, 3);
+  assert.equal((await inventory()).openDemand, 2);
+
+  const recordedAt = new Date();
+  assert.ok((await excludeLoyaltyOrder(db, cancellation, recordedAt)).message);
+  assert.ok((await excludeLoyaltyOrder(db, cancellation, new Date(recordedAt.getTime() + 1000))).message);
+  assert.deepEqual(await db.loyaltyExclusion.findUniqueOrThrow({ where: { orderId } }), {
+    orderId, reason: "CANCELLED", recordedAt,
+  });
+  assert.equal((await inventory()).availableStock, 3);
+  assert.equal((await inventory()).reservedStock, 0);
+  assert.equal((await inventory()).openDemand, 0);
+  assert.match((await bookDelivery(db, orderId, form({
+    requestId: randomUUID(), [`quantity-${position.id}`]: "1",
+  }))).errors?.form ?? "", /storniert/);
+  assert.match((await createInvoice(db, orderId, new FormData())).errors?.form ?? "", /storniert/);
+  assert.match((await submitWebsiteOrder(db, data)).errors?.form ?? "", /storniert/);
+  assert.equal(await db.delivery.count({ where: { orderId } }), 0);
+  assert.equal(await db.invoice.count({ where: { orderId } }), 0);
+  assert.deepEqual(await db.orderPosition.findUniqueOrThrow({ where: { id: position.id } }), position);
+
+  const [history] = await getCustomerOrderHistory(db, order.customerId);
+  assert.equal(history.orderStatus, "Storniert");
+  assert.equal(history.positions[0].remaining, 0);
+  assert.equal(history.positions[0].openDemand, 0);
+  assert.equal((await submitWebsiteOrder(db, checkout([[item.id, 3]]))).order?.positions[0].openQuantity, 0);
+});
+
+test("F-009 · Teilstorno erhält Chargen, Rechnung und Zahlungen und lässt weiteren Zahlungseingang zu", async () => {
+  const item = await product("Teilweise ausgelieferter Storno", 8);
+  const orderId = (await submitWebsiteOrder(db, checkout([[item.id, 4]]))).order!.id;
+  const position = await db.orderPosition.findFirstOrThrow({ where: { orderId } });
+  const delivery = form({ requestId: randomUUID(), [`quantity-${position.id}`]: "2" });
+  assert.ok((await bookDelivery(db, orderId, delivery)).message);
+  assert.ok((await createInvoice(db, orderId, new FormData())).message);
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { orderId } });
+  const pay = (amount: string) => bookPayment(db, invoice.id, form({
+    requestId: randomUUID(), receivedOn: "2026-01-01", amount, method: "TRANSFER",
+  }));
+  assert.ok((await pay("10")).message);
+  const priorPayments = await db.payment.findMany({ where: { invoiceId: invoice.id }, orderBy: { id: "asc" } });
+  const priorDeliveries = await db.delivery.findMany({ where: { orderId }, include: { lines: true } });
+  assert.ok((await excludeLoyaltyOrder(db, form({ orderId: String(orderId), reason: "CANCELLED" }))).message);
+  assert.ok((await bookDelivery(db, orderId, delivery)).message);
+  const [stock] = await getInventory(db, [item.id]);
+  assert.equal(stock.availableStock, 6);
+  assert.equal(stock.reservedStock, 0);
+  assert.equal(stock.batches[0].availableQuantity, 6);
+  assert.deepEqual(await db.delivery.findMany({ where: { orderId }, include: { lines: true } }), priorDeliveries);
+  assert.deepEqual(await db.invoice.findUniqueOrThrow({ where: { orderId } }), invoice);
+  assert.deepEqual(await db.payment.findMany({ where: { invoiceId: invoice.id }, orderBy: { id: "asc" } }), priorPayments);
+  assert.ok((await createInvoice(db, orderId, new FormData())).message);
+  assert.ok((await pay("41,60")).message);
+  assert.equal(await db.invoice.count({ where: { orderId } }), 1);
+  assert.equal(await db.payment.count({ where: { invoiceId: invoice.id } }), 2);
+});
+
+test("F-009 · Gleichzeitige Buchungen respektieren den Storno, vollständige Lieferung führt zur Rücksendung", async () => {
+  const item = await product("Storno parallel", 4);
+  for (const cancelFirst of [true, false]) {
+    const orderId = (await submitWebsiteOrder(db, checkout([[item.id, 1]]))).order!.id;
+    const position = await db.orderPosition.findFirstOrThrow({ where: { orderId } });
+    const cancel = () => excludeLoyaltyOrder(db, form({ orderId: String(orderId), reason: "CANCELLED" }));
+    const deliver = () => bookDelivery(db, orderId, form({
+      requestId: randomUUID(), [`quantity-${position.id}`]: "1",
+    }));
+    const [first, second] = await (cancelFirst ? Promise.all([cancel(), deliver()]) : Promise.all([deliver(), cancel()]));
+    assert.ok(first.message);
+    assert.match(second.errors?.form ?? "", cancelFirst ? /storniert/ : /Rücksendungsablauf/);
+    assert.equal(await db.delivery.count({ where: { orderId } }), cancelFirst ? 0 : 1);
+    if (!cancelFirst) {
+      assert.ok((await excludeLoyaltyOrder(db, form({ orderId: String(orderId), reason: "RETURNED" }))).message);
+      assert.equal((await db.loyaltyExclusion.findUniqueOrThrow({ where: { orderId } })).reason, "RETURNED");
+    }
+  }
+
+  for (const cancelFirst of [true, false]) {
+    const orderId = (await submitWebsiteOrder(db, checkout([[item.id, 1]]))).order!.id;
+    const cancel = () => excludeLoyaltyOrder(db, form({ orderId: String(orderId), reason: "CANCELLED" }));
+    const invoice = () => createInvoice(db, orderId, new FormData());
+    const [, second] = await (cancelFirst ? Promise.all([cancel(), invoice()]) : Promise.all([invoice(), cancel()]));
+    if (cancelFirst) assert.match(second.errors?.form ?? "", /storniert/);
+    else assert.ok(second.message);
+    assert.equal(await db.invoice.count({ where: { orderId } }), cancelFirst ? 0 : 1);
+  }
 });

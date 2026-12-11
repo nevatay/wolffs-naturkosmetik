@@ -11,6 +11,7 @@ export async function getCustomerOrderHistory(db: PrismaClient, customerId: numb
       select: {
         id: true, channel: true, orderedAt: true, confirmedAt: true, status: true,
         confirmationExpiresAt: true, resellerPaymentDays: true,
+        loyaltyExclusion: { select: { reason: true } },
         positions: {
           orderBy: { id: "asc" },
           select: {
@@ -27,14 +28,16 @@ export async function getCustomerOrderHistory(db: PrismaClient, customerId: numb
 
     return orders.map((order) => {
       const confirmed = order.status === "CONFIRMED";
-      const orderStatus = confirmed ? "Bestätigt" : linkExpired(order.confirmationExpiresAt, now)
+      const cancelled = order.loyaltyExclusion?.reason === "CANCELLED";
+      const orderStatus = cancelled ? "Storniert" : confirmed ? "Bestätigt" : linkExpired(order.confirmationExpiresAt, now)
         ? "Link abgelaufen" : "Wartet auf Bestätigung";
       return {
         ...order,
         orderStatus,
-        deliveryStatus: confirmed ? deliveryStatus(order.positions) : "Noch nicht freigegeben",
+        deliveryStatus: cancelled && order.positions.every(({ deliveredQuantity }) => deliveredQuantity === 0)
+          ? "Keine Lieferung" : confirmed ? deliveryStatus(order.positions) : "Noch nicht freigegeben",
         positions: order.positions.map((line) => {
-          const remaining = line.quantity - line.deliveredQuantity;
+          const remaining = cancelled ? 0 : line.quantity - line.deliveredQuantity;
           return {
             ...line, remaining, openDemand: confirmed ? remaining - (reservations.get(line.id) ?? 0) : null,
           };

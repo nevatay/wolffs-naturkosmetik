@@ -277,6 +277,17 @@ Am 11.12.2026 waren alle 51 automatisierten Tests, Codeprüfung, Typprüfung und
 
 Bei 14 Tagen Restlaufzeit schlug die App für Charge #4 einen Rabatt von 20 % vor und empfahl Emma Test als Kundin. Nach der Änderung auf 30 % zeigte sie den korrekten Sonderpreis von 6,93 € pro Stück. Das Verkaufsformular übernahm Charge, Kundin und Rabatt. Der Angebotstext ließ sich erfolgreich kopieren.
 
+## Nachprüfung der Stornierungslogik für F-009
+
+Am 11.12.2026 geprüft. Die Korrektur betrifft auch die Bestandsanzeige (F-001), Auslieferung (F-004) und Rechnungen (F-006).
+
+| Prüfung | Beobachtung |
+|---|---|
+| BR-02 und BR-05 · Storno und Bestand | Automatisierte Tests bestätigten, dass Stornos Reservierungen und offenen Bedarf aufheben, neue Bestellungen die freigegebene Ware verwenden können und eine Wiederholung den ursprünglichen Stornozeitpunkt erhält. |
+| Lieferung und Rechnung | Parallele Aufrufe über dieselbe App und die Wiederholung bereits gebuchter Vorgänge wurden geprüft. Eine nach dem Storno gestartete Buchung kann weder eine neue Lieferung noch eine neue Rechnung anlegen. Bei vollständig ausgelieferter Bestellung führt die App zum Rücksendungsablauf. |
+| Chromium · Storno und Zahlung | Veraltete Liefer- und Rechnungsformulare wurden serverseitig abgewiesen. Nach einer Teillieferung blieben Chargenzuordnung, Rechnung und erste Zahlung erhalten. Der Zahlungseingang zur vorhandenen Rechnung ließ sich bei sichtbarem Stornostatus buchen. Die sechs freien Stück konnten anschließend erneut bestellt und geliefert werden. |
+| Gesamtprüfung | Alle 54 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. Für Buchungen wurde eine separate Datenbankkopie verwendet. |
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |

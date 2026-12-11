@@ -35,7 +35,7 @@ export function ExclusionForm({ orders }: { orders: { id: number; label: string 
         <option value="RETURNED">Zurückgesendet</option>
       </select>}
     </Field>
-    <p className="muted">Die Kennzeichnung gilt für die Treuezählung. Bestand und Zahlungen werden dabei nicht gebucht.</p>
+    <p className="muted">Ein Storno gibt reservierte Ware frei und sperrt weitere Lieferungen sowie neue Rechnungen. Eine Rücksendung wird hier für die Treuezählung gekennzeichnet.</p>
     <button disabled={pending || !orders.length}>{pending ? "Wird gespeichert …" : "Ausschluss speichern"}</button>
     <Feedback state={state} />
   </form>;

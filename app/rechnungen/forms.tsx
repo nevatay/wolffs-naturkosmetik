@@ -43,8 +43,8 @@ export function CreateInvoiceForm({ orderId, needsDueDate }: { orderId: number; 
   );
 }
 
-export function PaymentForm({ invoiceId, requestId, today, methods }: {
-  invoiceId: number; requestId: string; today: string; methods: Record<string, string>;
+export function PaymentForm({ invoiceId, requestId, today, methods, cancelled }: {
+  invoiceId: number; requestId: string; today: string; methods: Record<string, string>; cancelled: boolean;
 }) {
   const [initialRequestId] = useState(requestId);
   const [state, action, pending] = useActionState(bookPaymentAction.bind(null, invoiceId), {});
@@ -53,6 +53,7 @@ export function PaymentForm({ invoiceId, requestId, today, methods }: {
       <input type="hidden" name="requestId" value={state.nextRequestId ?? initialRequestId} />
       <fieldset key={state.submission} disabled={pending}>
         <legend className="mb-3 font-semibold">Zahlung erfassen</legend>
+        {cancelled && <p className="muted mb-3">Bestellung storniert. Erfasse hier tatsächlich eingegangene Zahlungen zur bestehenden Rechnung.</p>}
         <div className="forms-grid">
           <InvoiceField label="Eingangsdatum" error={state.errors?.receivedOn}>
             {(props) => <input {...props} name="receivedOn" type="date" max={today} defaultValue={String(state.values?.receivedOn ?? today)} />}

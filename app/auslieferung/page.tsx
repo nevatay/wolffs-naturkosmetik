@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { deliveryStock, getInventory } from "@/lib/inventory";
 import { deliveryStatus } from "@/lib/deliveries";
 import { Header } from "../header";
-import { DeliveryForm } from "./delivery-form";
+import { CancelOrderForm, DeliveryForm } from "./delivery-form";
 
 const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "UTC" });
 const timestamp = new Intl.DateTimeFormat("de-DE", {
@@ -21,7 +21,8 @@ export default async function DeliveriesPage() {
     where: { status: "CONFIRMED" },
     orderBy: [{ orderedAt: "desc" }, { id: "desc" }],
     include: {
-      customer: { select: { name: true } },
+      customer: { select: { id: true, name: true, type: true } },
+      loyaltyExclusion: { select: { reason: true } },
       positions: { orderBy: { id: "asc" }, include: { product: { select: { name: true } } } },
       deliveries: {
         orderBy: [{ deliveredAt: "desc" }, { id: "desc" }],
@@ -53,6 +54,8 @@ export default async function DeliveriesPage() {
         {orders.map((order) => {
           const status = deliveryStatus(order.positions);
           const started = order.deliveries.length > 0;
+          const cancelled = order.loyaltyExclusion?.reason === "CANCELLED";
+          const complete = status === "Vollständig geliefert";
           return (
             <article key={order.id} className="panel stock" aria-labelledby={`order-${order.id}`}>
               <div className="stock-heading">
@@ -60,11 +63,13 @@ export default async function DeliveriesPage() {
                   <h2 id={`order-${order.id}`}>Bestellung #{order.id} · {order.customer.name}</h2>
                   <p className="muted">{salesChannelLabel[order.channel]} · {timestamp.format(order.orderedAt)}</p>
                 </div>
-                <span className={status === "Vollständig geliefert" ? "badge delivered-badge" : "badge"}>
+                {(!cancelled || started) && <span className={complete ? "badge delivered-badge" : "badge"}>
                   {status}
-                </span>
+                </span>}
+                {cancelled && <span className="badge overdue-badge">Storniert</span>}
               </div>
-              <DeliveryForm orderId={order.id} requestId={randomUUID()} lines={order.positions.map((line) => {
+              {cancelled && <p className="muted mt-3">Für diese Bestellung sind weitere Lieferungen gesperrt.</p>}
+              {!cancelled && <DeliveryForm orderId={order.id} requestId={randomUUID()} lines={order.positions.map((line) => {
                 const remaining = line.quantity - line.deliveredQuantity;
                 const product = stock.get(line.productId);
                 const reserved = product?.reservations.get(line.id) ?? 0;
@@ -73,7 +78,12 @@ export default async function DeliveriesPage() {
                   reserved, shortage: remaining - reserved,
                   deliverable: Math.min(remaining, product ? deliveryStock(product, line.priceType === "LOYALTY", line.id).limit : 0),
                 };
-              })} />
+              })} />}
+              {!order.loyaltyExclusion && !complete && <CancelOrderForm orderId={order.id} />}
+              {!order.loyaltyExclusion && complete && <p className="muted mt-3">
+                Bei einer Rückgabe gilt der Rücksendungsablauf.
+                {order.customer.type === "PRIVATE" && <>{" "}<a className="underline" href={`/stammkundinnen?kundin=${order.customer.id}#kundin`}>Rücksendung kennzeichnen</a></>}
+              </p>}
               {started && <section className="mt-5" aria-labelledby={`history-${order.id}`}>
                 <h3 id={`history-${order.id}`}>Lieferverlauf</h3>
                 <div className="table-scroll">
