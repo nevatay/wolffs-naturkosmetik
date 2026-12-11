@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  logging: { incomingRequests: { ignore: [/^\/bestaetigen\//, /^\/anmelden(?:\?|$)/, /^\/instagram\?/] } },
+  logging: { incomingRequests: { ignore: [/^\/bestaetigen\//, /^\/bestellen\/zugang\//, /^\/anmelden(?:\?|$)/, /^\/instagram\?/] } },
   async headers() {
     return [{
       source: "/:page(anmelden|instagram|verkaeufe|auslieferung|rechnungen|stammkundinnen|kundenverhalten)/:rest*",
@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
       source: "/",
       headers: [{ key: "Cache-Control", value: "private, no-store" }],
     }, {
-      source: "/bestaetigen/:token",
+      source: "/:path(bestaetigen|bestellen)/:rest*",
       headers: [
         { key: "Referrer-Policy", value: "no-referrer" },
         { key: "Cache-Control", value: "private, no-store" },

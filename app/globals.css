@@ -42,6 +42,8 @@ textarea { resize: vertical; }
 button { margin-top: .2rem; border-radius: .5rem; background: var(--green); padding: .65rem 1rem; color: white; font-weight: 650; cursor: pointer; }
 button:hover:not(:disabled) { background: #193e2b; }
 button:disabled, fieldset:disabled { opacity: .63; cursor: default; }
+.secondary-button { background: transparent; color: var(--green); border: 1px solid var(--border); }
+.secondary-button:hover:not(:disabled) { background: #e8eee1; }
 .error, .success { margin-top: .4rem; font-size: .875rem; }
 .error { color: #922e23; }
 .success { color: var(--green); }

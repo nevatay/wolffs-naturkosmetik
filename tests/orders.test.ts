@@ -18,7 +18,8 @@ import { bookFairSale } from "../lib/fair";
 import { bookDelivery } from "../lib/deliveries";
 import { bookBatch, getInventory, updateProduct } from "../lib/inventory";
 import { confirmLinkedOrder as submitInstagramConfirmation, createConfirmationOrder, createInstagramOrder, findConfirmationOrder as findInstagramOrder, saveCustomer } from "../lib/instagram";
-import { allergenRevision, allergenVersion, checkoutRevision, submitWebsiteOrder } from "../lib/orders";
+import { allergenRevision, allergenVersion, checkoutRevision, previewWebsiteOrder, submitWebsiteOrder as confirmWebsiteOrder } from "../lib/orders";
+import { endWebsiteSession, getWebsiteCustomer, issueWebsiteLink, redeemWebsiteLink, revokeWebsiteLink } from "../lib/website-access";
 import { bookPayment, createInvoice, invoiceBalance } from "../lib/invoices";
 import { excludeLoyaltyOrder, extendLoyalty, hasLoyalty, loyaltyOverview } from "../lib/loyalty";
 import { saveAgreement } from "../lib/reseller";
@@ -55,6 +56,15 @@ function checkout(items: [number, number][], overrides: Record<string, string> =
     ])),
     ...overrides,
   });
+}
+
+async function submitWebsiteOrder(database: PrismaClient, data: FormData, clock?: () => Date) {
+  if (!data.has("quoteId")) {
+    const result = await previewWebsiteOrder(database, data, clock);
+    if (!result.preview) return result;
+    data.set("quoteId", result.preview.id);
+  }
+  return confirmWebsiteOrder(database, data, clock);
 }
 
 async function product(name: string, stock: number, allergenInfo = "") {
@@ -1807,4 +1817,149 @@ test("F-009 · Gleichzeitige Buchungen respektieren den Storno, vollständige Li
     else assert.ok(second.message);
     assert.equal(await db.invoice.count({ where: { orderId } }), cancelFirst ? 0 : 1);
   }
+});
+
+test("Website-Zugang ist befristet, widerrufbar und atomar nur einmal einlösbar", async () => {
+  const customer = await loyaltyCustomer();
+  const issuedAt = new Date("2026-12-01T10:00:00Z");
+  const until = (hours: number) => new Date(issuedAt.getTime() + hours * 3_600_000);
+  const old = (await issueWebsiteLink(db, customer.id, issuedAt))!;
+  const active = (await issueWebsiteLink(db, customer.id, issuedAt))!;
+  assert.equal(await redeemWebsiteLink(db, old.token, () => issuedAt), null);
+  const [first, second] = await Promise.all([
+    redeemWebsiteLink(db, active.token, () => issuedAt), redeemWebsiteLink(db, active.token, () => issuedAt),
+  ]);
+  assert.equal(Number(Boolean(first)) + Number(Boolean(second)), 1);
+  const session = (first ?? second)!;
+  assert.equal((await getWebsiteCustomer(db, session.token, until(0.99)))?.id, customer.id);
+  assert.equal(await getWebsiteCustomer(db, session.token, until(1)), null);
+  await endWebsiteSession(db, session.token);
+  assert.equal(await getWebsiteCustomer(db, session.token, issuedAt), null);
+
+  const expired = (await issueWebsiteLink(db, customer.id, issuedAt))!;
+  assert.equal(await redeemWebsiteLink(db, expired.token, () => until(24)), null);
+  const revoked = (await issueWebsiteLink(db, customer.id, issuedAt))!;
+  await revokeWebsiteLink(db, customer.id);
+  assert.equal(await redeemWebsiteLink(db, revoked.token, () => issuedAt), null);
+  const former = (await issueWebsiteLink(db, customer.id, issuedAt))!;
+  await db.customer.update({ where: { id: customer.id }, data: { email: `${randomUUID()}@example.test` } });
+  assert.equal(await redeemWebsiteLink(db, former.token, () => issuedAt), null);
+});
+
+test("Website · BR-04: geprüfter B2B-Preis, Frist und Änderung zwischen Übersicht und Bestellung", async () => {
+  const customer = await loyaltyCustomer("RESELLER");
+  const other = await loyaltyCustomer("RESELLER");
+  const a = await product("Website B2B A", 15);
+  const b = await product("Website B2B B", 15);
+  const clock = () => new Date("2026-12-10T10:00:00Z");
+  const allow = async (id: number) => {
+    const link = (await issueWebsiteLink(db, id, clock()))!;
+    return (await redeemWebsiteLink(db, link.token, clock))!.token;
+  };
+  const token = await allow(customer.id);
+  const otherToken = await allow(other.id);
+  await saveAgreement(db, form({
+    customerId: String(customer.id), minimumQuantity: "4", discount: "10", paymentDays: "30", validFrom: "2026-12-01",
+  }));
+  const items = checkout([[a.id, 2], [b.id, 2]], { identified: "yes", email: other.email });
+  assert.ok((await confirmWebsiteOrder(db, items, clock, token)).errors?.form);
+  assert.ok((await previewWebsiteOrder(db, items, clock)).errors?.form);
+  const before = (await previewWebsiteOrder(db, items, clock, token)).preview!;
+  assert.equal(before.paymentHours, 720);
+  assert.equal(before.totalCents, "4644");
+  assert.ok(before.lines.every(({ unitPriceCents, discountBps }) => unitPriceCents === 1161 && discountBps === 1000));
+  items.set("quoteId", before.id);
+  assert.ok((await confirmWebsiteOrder(db, items, clock, otherToken)).preview);
+  assert.equal(await db.order.count({ where: { requestId: String(items.get("requestId")) } }), 0);
+
+  await saveAgreement(db, form({
+    customerId: String(customer.id), minimumQuantity: "4", discount: "12", paymentDays: "14", validFrom: "2026-12-10",
+  }));
+  const updated = (await confirmWebsiteOrder(db, items, clock, token)).preview!;
+  assert.equal(updated.paymentHours, 336);
+  assert.equal(updated.totalCents, "4540");
+  assert.equal(await db.order.count({ where: { requestId: String(items.get("requestId")) } }), 0);
+  items.set("quoteId", updated.id);
+  const [first, duplicate] = await Promise.all([
+    confirmWebsiteOrder(db, items, clock, token), confirmWebsiteOrder(db, items, clock, token),
+  ]);
+  const id = first.order!.id;
+  assert.equal(duplicate.order?.id, id);
+  const stored = await db.order.findUniqueOrThrow({ where: { id }, include: { positions: true } });
+  assert.equal(stored.customerId, customer.id);
+  assert.equal(stored.paymentDueAt?.toISOString(), "2026-12-24T10:00:00.000Z");
+  assert.ok(stored.positions.every(({ priceType, unitPriceCents }) => priceType === "B2B" && unitPriceCents === 1135));
+  assert.ok((await confirmWebsiteOrder(db, items, clock, otherToken)).errors?.form);
+  assert.ok((await createInvoice(db, id, form({}), clock)).message);
+  assert.equal((await db.invoice.findUniqueOrThrow({ where: { orderId: id } })).totalCents, BigInt(4540));
+
+  const small = checkout([[a.id, 1]], { identified: "yes" });
+  const fallback = (await previewWebsiteOrder(db, small, clock, token)).preview!;
+  assert.equal(fallback.paymentHours, 48);
+  assert.equal(fallback.lines[0].discountBps, 0);
+  small.set("quoteId", fallback.id);
+  assert.equal((await confirmWebsiteOrder(db, small, clock, token)).order?.paymentDueAt, "2026-12-12T10:00:00.000Z");
+});
+
+test("Website · BR-05: Treuepreis und Vorabzugang bleiben an die geprüfte Kundin gebunden", async () => {
+  const now = new Date("2026-06-15T10:00:00Z");
+  const clock = () => now;
+  const customer = await loyaltyCustomer();
+  const historical = await product("Website Treuehistorie", 0);
+  for (let index = 0; index < 6; index++) await loyaltyOrder(customer.id, historical.id, loyaltyAt(-2));
+  const item = await product("Website Vorabcharge", 1);
+  assert.ok((await bookBatch(db, form({
+    productId: String(item.id), producedQuantity: "4", manufacturedOn: "2026-06-01",
+    bestBefore: "2026-06-30", previewStartsAt: "now",
+  }), now)).message);
+  const link = (await issueWebsiteLink(db, customer.id, now))!;
+  const token = (await redeemWebsiteLink(db, link.token, clock))!.token;
+  const guest = checkout([[item.id, 2]], { email: customer.email });
+  const guestQuote = (await previewWebsiteOrder(db, guest, clock)).preview!;
+  assert.equal(guestQuote.lines[0].unitPriceCents, 1290);
+  assert.equal(guestQuote.lines[0].openQuantity, 1);
+  assert.equal(guestQuote.lines[0].previewQuantity, 0);
+  const orderData = checkout([[item.id, 3]], { identified: "yes" });
+  const review = (await previewWebsiteOrder(db, orderData, clock, token)).preview!;
+  assert.equal(review.lines[0].unitPriceCents, 1161);
+  assert.equal(review.lines[0].previewQuantity, 3);
+  assert.equal(review.paymentHours, 48);
+  orderData.set("quoteId", review.id);
+  const result = await confirmWebsiteOrder(db, orderData, clock, token);
+  assert.equal(result.order?.positions[0].openQuantity, 0);
+  assert.equal(result.order?.paymentDueAt, "2026-06-17T10:00:00.000Z");
+  const position = await db.orderPosition.findFirstOrThrow({ where: { orderId: result.order!.id } });
+  const [stock] = await getInventory(db, [item.id], now);
+  assert.equal(stock.availableStock, 1);
+  assert.equal(stock.previewReservations.get(position.id), 3);
+  assert.ok((await bookDelivery(db, result.order!.id, form({
+    requestId: randomUUID(), [`quantity-${position.id}`]: "3",
+  }), clock)).message);
+  assert.equal((await db.deliveryLine.findFirstOrThrow({ where: { positionId: position.id } })).batchId,
+    stock.batches.find(({ preview }) => preview)?.id);
+  await endWebsiteSession(db, token);
+  assert.ok((await confirmWebsiteOrder(db, orderData, clock, token)).errors?.form);
+});
+
+test("Website · BR-01: Änderungen am Allergenhinweis und abgelaufene Übersichten erfordern erneute Prüfung", async () => {
+  const productBefore = await product("Website Allergenübersicht", 3, "Hinweis A");
+  const now = new Date();
+  const data = checkout([[productBefore.id, 1]], { [`allergen-${productBefore.id}`]: allergenVersion("Hinweis A") });
+  const first = (await previewWebsiteOrder(db, data, () => now)).preview!;
+  data.set("quoteId", first.id);
+  const updated = await db.product.update({
+    where: { id: productBefore.id }, data: { allergenInfo: "Hinweis B" },
+  });
+  assert.ok((await confirmWebsiteOrder(db, data, () => now)).errors?.[`allergen-${productBefore.id}`]);
+  data.set(`allergen-${productBefore.id}`, allergenVersion("Hinweis B"));
+  data.set(`offer-${productBefore.id}`, checkoutRevision(updated));
+  const second = (await previewWebsiteOrder(db, data, () => now)).preview!;
+  assert.equal(second.lines[0].allergenInfo, "Hinweis B");
+  data.set("quoteId", second.id);
+  const later = () => new Date(now.getTime() + 15 * 60_000);
+  const refreshed = await confirmWebsiteOrder(db, data, later);
+  assert.ok(refreshed.preview);
+  assert.equal(await db.order.count({ where: { requestId: String(data.get("requestId")) } }), 0);
+  data.set("quoteId", refreshed.preview.id);
+  assert.equal((await confirmWebsiteOrder(db, data, later)).order?.positions[0].confirmedAllergenInfo, "Hinweis B");
 });

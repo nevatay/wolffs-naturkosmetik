@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { saveOrder } from "./actions";
+import { formatEuros } from "@/lib/invoices";
 import { Feedback, Field, value } from "../forms";
 
 type Product = {
@@ -19,9 +20,10 @@ const date = new Intl.DateTimeFormat("de-DE", {
   dateStyle: "long", timeStyle: "short", timeZone: "Europe/Berlin",
 });
 
-export function CheckoutForm({ products, requestId }: { products: Product[]; requestId: string }) {
+export function CheckoutForm({ products, requestId, identified }: { products: Product[]; requestId: string; identified: boolean }) {
   const [state, action, pending] = useActionState(saveOrder, {});
   const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const [editingQuote, setEditingQuote] = useState<string>();
   const order = state.order;
 
   if (order) {
@@ -56,11 +58,47 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
     );
   }
 
+  const preview = state.preview;
+  if (preview && preview.id !== editingQuote) {
+    const format = (cents: number) => currency.format(cents / 100);
+    const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 2 });
+    const payment = preview.paymentHours === 48 ? "48 Stunden"
+      : `${preview.paymentHours / 24} ${preview.paymentHours === 24 ? "Tag" : "Tage"}`;
+    return (
+      <form className="panel" action={action} aria-labelledby="checkout-preview">
+        <h2 id="checkout-preview">Bestellübersicht</h2>
+        <Feedback state={state} />
+        <input type="hidden" name="step" value="submit" />
+        <input type="hidden" name="quoteId" value={preview.id} />
+        {Object.entries(state.values ?? {}).map(([key, entry]) =>
+          typeof entry === "string" && <input key={key} type="hidden" name={key} value={entry} />)}
+        <ul className="mt-4">
+          {preview.lines.map((line) => <li className="checkout-product tabular-nums" key={line.productId}>
+            <h3>{line.name} · {line.quantity} Stück</h3>
+            <p><strong>{format(line.unitPriceCents)} pro Stück</strong> · regulär {format(line.regularCents)}</p>
+            <p className="muted">{line.priceType === "LOYALTY" ? "Treuerabatt" : "Rabatt"} {percent.format(line.discountBps / 10_000)}</p>
+            <p>Voraussichtlich reservierbar: {line.quantity - line.openQuantity} · Offen: {line.openQuantity}</p>
+            {line.previewQuantity > 0 && <p className="muted">Davon {line.previewQuantity} Stück im Vorabzugang</p>}
+            {line.allergenInfo && <p className="allergens">Bestätigter Allergenhinweis: {line.allergenInfo}</p>}
+          </li>)}
+        </ul>
+        <p className="mt-3 tabular-nums"><strong>Gesamt {formatEuros(BigInt(preview.totalCents))}</strong></p>
+        <p className="mt-2">{preview.paymentHours === 0 ? "Zahlung sofort bei verbindlicher Bestellung."
+          : `Zahlungsfrist: ${payment} ab verbindlicher Bestellung.`}</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button type="button" className="secondary-button" disabled={pending} onClick={() => setEditingQuote(preview.id)}>Bestellung bearbeiten</button>
+          <button disabled={pending}>{pending ? "Bestellung wird gespeichert …" : "Bestellung abschicken"}</button>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <form className="panel" action={action}>
       <input type="hidden" name="requestId" value={value(state, "requestId") || requestId} />
+      {identified && <input type="hidden" name="identified" value="yes" />}
       <fieldset disabled={pending}>
-        <h2>Kontaktdaten</h2>
+        {!identified && <><h2>Kontaktdaten</h2>
         <div className="fields-row">
           <Field name="name" label="Name" error={state.errors?.name}>
             {(props) => <input {...props} autoComplete="name" maxLength={200} defaultValue={value(state, "name")} />}
@@ -68,7 +106,7 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
           <Field name="email" label="E-Mail-Adresse" error={state.errors?.email}>
             {(props) => <input {...props} type="email" autoComplete="email" maxLength={254} defaultValue={value(state, "email")} />}
           </Field>
-        </div>
+        </div></>}
         <h2>Produkte</h2>
         {state.errors?.products && <p className="error" role="alert">{state.errors.products}</p>}
         {products.map((product) => {
@@ -110,7 +148,7 @@ export function CheckoutForm({ products, requestId }: { products: Product[]; req
             </div>
           );
         })}
-        <button>{pending ? "Bestellung wird gespeichert …" : "Bestellung abschicken"}</button>
+        <button>{pending ? "Bestellung wird geprüft …" : "Bestellung prüfen"}</button>
       </fieldset>
       <Feedback state={state} />
     </form>

@@ -2,13 +2,34 @@
 
 import { useActionState, useState, useSyncExternalStore } from "react";
 import { Feedback, Field, value } from "../forms";
-import { createInstagramAction, saveAgreementAction, saveCustomerAction } from "./actions";
+import { createInstagramAction, manageWebsiteLink, saveAgreementAction, saveCustomerAction } from "./actions";
 
 type Customer = { id: number; name: string; email: string; type: string; contactHandle: string | null; websiteGuest: boolean };
 type Product = { id: number; name: string };
 const subscribe = () => () => {};
 const browserOrigin = () => window.location.origin;
 const serverOrigin = () => "";
+
+export function WebsiteLinkForm({ customerId, publicOrigin }: { customerId: number; publicOrigin?: string }) {
+  const [state, action, pending] = useActionState(manageWebsiteLink.bind(null, customerId), {});
+  const origin = useSyncExternalStore(subscribe, browserOrigin, serverOrigin);
+  const link = state.token && `${(publicOrigin || origin).replace(/\/$/, "")}/bestellen/zugang/${state.token}`;
+  return (
+    <form className="panel mt-5" action={action}>
+      <h2>Persönlicher Bestellzugang</h2>
+      <p className="muted">Sende den Link über einen bereits verifizierten Kontaktweg. Er gilt 24 Stunden und kann einmal verwendet werden.</p>
+      {link && <div className="field mt-3">
+        <label htmlFor="website-access-link">Bestellzugang zum Kopieren</label>
+        <input id="website-access-link" readOnly value={link} onFocus={(event) => event.currentTarget.select()} />
+      </div>}
+      <div className="mt-3 flex flex-wrap gap-3">
+        <button name="operation" value="issue" disabled={pending}>Bestellzugang erstellen</button>
+        <button name="operation" value="revoke" className="secondary-button" disabled={pending}>Offenen Link widerrufen</button>
+      </div>
+      <Feedback state={state} />
+    </form>
+  );
+}
 
 export function AgreementForm({ customerId }: { customerId: number }) {
   const [state, action, pending] = useActionState(saveAgreementAction, {});

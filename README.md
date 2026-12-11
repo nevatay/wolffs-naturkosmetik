@@ -10,6 +10,15 @@ Projekt zur Entwicklung einer Anwendung für Wolff's Naturkosmetik
 
 Für eine öffentliche Bereitstellung verwende den Produktionsmodus hinter HTTPS. Der Proxy muss den öffentlichen Host korrekt weitergeben und interne Antworten vom gemeinsamen Cache ausschließen. Speichere keine Request-Bodies der Anmeldung, Cookie-Header oder vollständigen Bestätigungs-URLs in Zugriffsprotokollen. Beschränke Dateizugriff auf SQLite und Sicherungen auf die berechtigten Betriebskonten. Öffentliche Gastbestellungen und Bestätigungslinks verwenden dieselbe App und benötigen keine Verwaltungsanmeldung.
 
+## Persönlichen Website-Bestellzugang ausstellen
+
+1. Öffne in der Verwaltung **Kunden & Instagram** und wähle den bestehenden Kundeneintrag.
+2. Klicke unter **Persönlicher Bestellzugang** auf **Bestellzugang erstellen**. Kopiere den Link und sende ihn über einen bereits verifizierten Kontaktweg. Ein neuer Link ersetzt den offenen Link. **Offenen Link widerrufen** sperrt einen noch unbenutzten Zugang.
+3. Die Kundin öffnet den Link und klickt auf **Bestellzugang öffnen**. Der Link gilt 24 Stunden und kann einmal verwendet werden. Die anschließende Sitzung gilt eine Stunde und erlaubt ausschließlich Website-Bestellungen.
+4. Im Checkout sieht die Kundin nach **Bestellung prüfen** den Preis, Rabatt, die Zahlungsfrist und die voraussichtlich reservierbare Menge vor **Bestellung abschicken**. Ohne persönlichen Zugang kann sie als Gast zum regulären Preis bestellen.
+
+Für lokale Tests muss der Link auf demselben Rechner geöffnet werden. Für externe Empfängerinnen muss `PUBLIC_APP_ORIGIN` die erreichbare HTTPS-Adresse enthalten. Schließe auch vollständige URLs mit `/bestellen/zugang/` aus den Zugriffsprotokollen aus.
+
 ## Lokaler Testpostausgang
 
 Führe die Projektbefehle aus dem Repository-Verzeichnis aus. Starte die App mit `npm run dev`. Der folgende Befehl startet den automatischen Prüfprozess in einem zweiten Terminal.

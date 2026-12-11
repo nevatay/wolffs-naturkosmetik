@@ -298,6 +298,17 @@ Am 11.12.2026 geprüft. Die Korrektur betrifft auch die Bestandsanzeige (F-001),
 | Gesamtprüfung | Alle 57 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. Die Migration erhielt auf der Prüfungskopie die vorhandenen Fachdaten. |
 | Manueller Test mit der lokalen Entwicklungsdatenbank | Anmeldung und Abmeldung waren erfolgreich. Der Zugriff auf die Verwaltung war ohne Anmeldung gesperrt. Die bisherigen Lagerdaten waren nach der Migration weiterhin vorhanden. |
 
+## Nachprüfung des persönlichen Website-Bestellzugangs
+
+| Prüfung | Beobachtung |
+|---|---|
+| BR-01 · Bestellübersicht und Zugang | Tests decken einmalige Einlösung, Ablauf, Ersatz, Widerruf, Sitzungsdauer, neue Allergenhinweise und die erneute Bestätigung nach Ablauf der Übersicht ab. |
+| BR-02, BR-04 und BR-05 · Buchung | Geprüft wurden Preis und Frist über und unter der Mindestmenge, Preisänderungen nach der Übersicht, Übereinstimmung mit der Rechnung, Treuerabatt, Vorabreservierung und Chargenzuordnung. Paralleles Abschicken erzeugte nur eine Bestellung. |
+| Chromium · Desktop und Mobil | Einmallink in der Verwaltung erstellt, auf dem Mobilformat eingelöst und zweimaliges Abschicken geprüft. Der Browserdurchlauf bestätigte den Preiswechsel an der B2B-Mindestmenge, 14 Tage Zahlungsfrist bei gültiger Vereinbarung, Treuerabatt mit Vorabzugang und regulären Gastpreis ohne Vorabreservierung. |
+| Gesamtprüfung | Alle 61 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. Die neue Migration wurde auf der Prüfdatenbank und anschließend nach Sicherung auf der lokalen Entwicklungsdatenbank angewendet. |
+| Manueller Test · Gastbestellung | Drei Stück zu je 9,90 € wurden vollständig reserviert. Die Zahlungsfrist betrug 48 Stunden. |
+| Manueller Test · Wiederverkäuferbestellung | Der persönliche Einmallink führte zum Checkout mit 22 % Rabatt. Für 50 Stück wurden 7,72 € je Stück, 386,00 € insgesamt und 14 Tage Zahlungsfrist angezeigt. Die Bestellung erschien in der richtigen Kundenhistorie. Frühere Bestellungen blieben unverändert. |
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |

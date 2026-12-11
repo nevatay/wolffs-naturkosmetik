@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { berlinCalendarDate, getInventory, integer } from "@/lib/inventory";
 import { hasLoyalty } from "@/lib/loyalty";
 import { Header } from "../header";
-import { AgreementForm, CustomerForm, InstagramForm } from "./forms";
+import { AgreementForm, CustomerForm, InstagramForm, WebsiteLinkForm } from "./forms";
 import { OrderHistory } from "./order-history";
 
 const agreementDate = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "UTC" });
@@ -99,6 +99,7 @@ export default async function InstagramPage({ searchParams }: {
           <CustomerForm key={`customer-${formKey}`} customer={customer ?? undefined} />
           <InstagramForm key={`instagram-${formKey}`} customer={customer ?? undefined} products={inventory.map(({ id, name, previewStock }) => ({ id, name, previewStock }))} loyalty={loyalty} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />
         </div>
+        {customer && !customer.websiteGuest && <WebsiteLinkForm key={customer.id} customerId={customer.id} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />}
         {customer?.type === "RESELLER" && (
           <div id="konditionen" tabIndex={-1} className="forms-grid mt-5 scroll-mt-4">
             <AgreementForm key={customer.id} customerId={customer.id} />

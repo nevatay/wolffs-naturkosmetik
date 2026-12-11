@@ -3,9 +3,24 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin-access";
-import type { FormState } from "@/lib/inventory";
+import { field, integer, type FormState } from "@/lib/inventory";
 import { createInstagramOrder, saveCustomer, type InstagramState } from "@/lib/instagram";
 import { saveAgreement } from "@/lib/reseller";
+import { issueWebsiteLink, revokeWebsiteLink } from "@/lib/website-access";
+
+type WebsiteLinkState = FormState & { token?: string; expiresAt?: string };
+
+export async function manageWebsiteLink(customerId: number, _state: WebsiteLinkState, data: FormData): Promise<WebsiteLinkState> {
+  await requireAdmin();
+  if (!integer(String(customerId))) return { errors: { form: "Bitte wähle einen Kundeneintrag." } };
+  if (field(data, "operation") === "revoke") {
+    await revokeWebsiteLink(db, customerId);
+    return { message: "Offener Bestellzugang widerrufen." };
+  }
+  const link = await issueWebsiteLink(db, customerId);
+  return link ? { token: link.token, expiresAt: link.expiresAt.toISOString() }
+    : { errors: { form: "Für diesen Kundeneintrag kann kein Bestellzugang erstellt werden." } };
+}
 
 export async function saveAgreementAction(_state: FormState, data: FormData): Promise<FormState> {
   await requireAdmin();

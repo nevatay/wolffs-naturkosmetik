@@ -98,8 +98,37 @@ model Customer {
   agreements    ResellerAgreement[]
   loyaltyExtensions LoyaltyExtension[]
   testNotifications TestNotification[]
+  websiteLink WebsiteAccessLink?
+  websiteSessions WebsiteCustomerSession[]
 
   @@unique([email, websiteGuest])
+}
+
+model WebsiteAccessLink {
+  customerId Int      @id
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  email      String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+}
+
+model WebsiteCustomerSession {
+  tokenHash  String   @id
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  email      String
+  expiresAt  DateTime
+
+  @@index([expiresAt])
+}
+
+model WebsiteQuote {
+  id          String   @id @default(uuid())
+  fingerprint String
+  expiresAt   DateTime
+
+  @@index([expiresAt])
 }
 
 model ResellerAgreement {
