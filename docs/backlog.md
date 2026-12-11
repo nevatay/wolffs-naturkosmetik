@@ -118,6 +118,16 @@ Am 10.12.2026 liefen nach der MHD-Korrektur alle 16 automatisierten Tests sowie 
 | Chargenzuordnung bei Teil- und Volllieferung | Die erste Lieferbuchung über drei Stück nahm zwei Stück aus der haltbaren Charge mit dem früheren MHD und ein Stück aus der nächsten. Die zweite Lieferung nahm die letzten zwei bestellten Stück aus derselben nächsten Charge. Danach zeigte die App „Vollständig geliefert“ und den Lieferverlauf. Ein Stück blieb als haltbarer Bestand verfügbar. |
 | Wiederholung und Mengenprüfung | Erneutes Absenden der ersten Lieferung erzeugte keine zweite Buchung. Drei angeforderte Stück wurden nach der Teillieferung mit dem Hinweis auf höchstens zwei lieferbare Stück abgewiesen. |
 
+### Nachprüfung der mobilen Auslieferung
+
+| Prüfung | Beobachtung |
+|---|---|
+| Chromium · 320 und 375 Pixel | Bestellpositionen und Lieferverlauf blieben auch bei langen Produkt- und Kundennamen ohne seitliches Scrollen lesbar. Liefermenge und Buchungsbutton waren per Touch erreichbar. Mengenfehler erschienen am Eingabefeld. Bei fehlendem Bestand oder stornierten Bestellungen blieb die Lieferbuchung gesperrt. |
+| Chromium · 1280 Pixel und Größenwechsel | Die Tabellenansicht blieb erhalten. Eingetragene Mengen blieben beim Wechsel zur schmalen Ansicht und zurück erhalten. Das Mengenfeld und der Buchungsbutton waren per Tastatur erreichbar. |
+| BR-02 und BR-03 · Teil- und Volllieferung | Die mobile Teillieferung buchte aus zwei Chargen nach frühestem MHD. Die anschließende Volllieferung am Desktop ergänzte den Lieferverlauf mit den korrekten Chargen und Mengen. Eine in einem zweiten Tab gebuchte Lieferung senkte die noch lieferbare Menge und die App wies die veraltete Eingabe am Feld ab. |
+| Gesamtprüfung | Alle 62 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. Browserbuchungen liefen ausschließlich auf einer Datenbankkopie. |
+| Manueller Test mit der lokalen Entwicklungsdatenbank | Auf dem Mobilgerät wurden zuerst zwei und anschließend drei Stück derselben Bestellung gebucht. Nach der zweiten Buchung war die Bestellung vollständig ausgeliefert. Im Lieferverlauf waren beide Buchungen korrekt Charge Nr. 4 zugeordnet. |
+
 ## Tests für F-005
 
 Am 10.12.2026 liefen alle 18 automatisierten Tests, die Code- und Typprüfung sowie der Produktionsbuild erfolgreich.

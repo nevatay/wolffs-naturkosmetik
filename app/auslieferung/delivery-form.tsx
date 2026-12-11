@@ -3,6 +3,9 @@
 import { useActionState } from "react";
 import { deliverAction } from "./actions";
 import { saveExclusion } from "../stammkundinnen/actions";
+import { DeliveryCell } from "./delivery-cell";
+
+const quantityLabels = ["Bestellt", "Geliefert", "Reserviert", "Noch zu liefern", "Davon unreserviert"];
 
 export function CancelOrderForm({ orderId }: { orderId: number }) {
   const [state, action, pending] = useActionState(saveExclusion, {});
@@ -37,25 +40,33 @@ export function DeliveryForm({ orderId, requestId, lines }: { orderId: number; r
   return (
     <form action={action} aria-label="Lieferung buchen">
       <input type="hidden" name="requestId" value={state.nextRequestId ?? requestId} />
-      <div className="table-scroll">
-        <table className="delivery-positions">
-          <thead><tr><th>Produkt</th><th>Bestellt</th><th>Geliefert</th><th>Reserviert</th><th>Noch zu liefern</th><th>Davon unreserviert</th><th>Jetzt liefern</th></tr></thead>
-          <tbody>{lines.map((line) => {
+      <div className="table-scroll delivery-table-wrap">
+        <table className="delivery-table delivery-positions" role="table" aria-label="Bestellpositionen">
+          <thead role="rowgroup"><tr role="row">
+            {["Produkt", ...quantityLabels, "Jetzt liefern"].map((label) => <th key={label} scope="col" role="columnheader">{label}</th>)}
+          </tr></thead>
+          <tbody role="rowgroup">{lines.map((line) => {
             const key = `quantity-${line.id}`;
             const error = state.errors?.[key];
+            const quantities = [line.ordered, line.delivered, line.reserved, line.ordered - line.delivered, line.shortage];
             return (
-              <tr key={line.id}>
-                <th scope="row">{line.name}</th>
-                <td>{line.ordered}</td><td>{line.delivered}</td><td>{line.reserved}</td>
-                <td>{line.ordered - line.delivered}</td><td>{line.shortage}</td>
-                <td>
+              <tr key={line.id} role="row">
+                <th scope="row" role="rowheader" className="delivery-row-title">{line.name}</th>
+                {quantityLabels.map((label, index) => <DeliveryCell key={label} label={label}>{quantities[index]}</DeliveryCell>)}
+                <td role="cell" className="delivery-quantity">
                   {line.deliverable > 0 ? <>
-                    <label className="sr-only" htmlFor={key}>Liefermenge für {line.name}</label>
+                    <label htmlFor={key}>
+                      <span className="delivery-cell-label" aria-hidden="true">Liefermenge</span>
+                      <span className="sr-only">Liefermenge für {line.name}</span>
+                    </label>
                     <input key={state.nextRequestId} id={key} name={key} type="number" min="0" max={line.deliverable}
                       step="1" defaultValue={String(state.values?.[key] ?? "")} disabled={pending}
                       aria-invalid={Boolean(error)} aria-describedby={`${key}-hint`} />
                     <p id={`${key}-hint`} className={error ? "error" : "muted"} role={error ? "alert" : undefined}>{error ?? `Bis zu ${line.deliverable} Stück`}</p>
-                  </> : error ? <p className="error" role="alert">{error}</p> : "–"}
+                  </> : <>
+                    <span className="delivery-cell-label" aria-hidden="true">Jetzt liefern</span>
+                    {error ? <p className="error" role="alert">{error}</p> : "–"}
+                  </>}
                 </td>
               </tr>
             );

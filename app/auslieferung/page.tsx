@@ -7,11 +7,19 @@ import { deliveryStock, getInventory } from "@/lib/inventory";
 import { deliveryStatus } from "@/lib/deliveries";
 import { Header } from "../header";
 import { CancelOrderForm, DeliveryForm } from "./delivery-form";
+import { DeliveryCell } from "./delivery-cell";
 
 const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "UTC" });
 const timestamp = new Intl.DateTimeFormat("de-DE", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin",
 });
+const historyLabels = {
+  delivery: "Lieferung",
+  position: "Bestellposition",
+  batch: "Charge",
+  bestBefore: "Mindestens haltbar bis",
+  quantity: "Gelieferte Stück",
+};
 
 export const metadata = { title: "Auslieferung", robots: { index: false, follow: false } };
 
@@ -42,7 +50,7 @@ export default async function DeliveriesPage() {
   return (
     <>
       <Header active="delivery" />
-      <main className="shell dashboard">
+      <main className="shell dashboard delivery-page">
         <h1>Auslieferung</h1>
         {orders.length === 0 && (
           <section className="panel empty">
@@ -86,14 +94,18 @@ export default async function DeliveriesPage() {
               </p>}
               {started && <section className="mt-5" aria-labelledby={`history-${order.id}`}>
                 <h3 id={`history-${order.id}`}>Lieferverlauf</h3>
-                <div className="table-scroll">
-                  <table>
-                    <thead><tr><th>Lieferung</th><th>Bestellposition</th><th>Charge</th><th>Mindestens haltbar bis</th><th>Gelieferte Stück</th></tr></thead>
-                    <tbody>{order.deliveries.flatMap((delivery) => delivery.lines.map((line) => (
-                      <tr key={`${delivery.id}-${line.positionId}-${line.batchId}`}>
-                        <td>#{delivery.id} · {timestamp.format(delivery.deliveredAt)}</td>
-                        <th scope="row">{line.position.product.name} (#{line.positionId})</th>
-                        <td>#{line.batchId}</td><td>{date.format(line.batch.bestBefore)}</td><td>{line.quantity}</td>
+                <div className="table-scroll delivery-table-wrap">
+                  <table className="delivery-table delivery-history" role="table" aria-labelledby={`history-${order.id}`}>
+                    <thead role="rowgroup"><tr role="row">
+                      {Object.values(historyLabels).map((label) => <th key={label} scope="col" role="columnheader">{label}</th>)}
+                    </tr></thead>
+                    <tbody role="rowgroup">{order.deliveries.flatMap((delivery) => delivery.lines.map((line) => (
+                      <tr key={`${delivery.id}-${line.positionId}-${line.batchId}`} role="row">
+                        <DeliveryCell label={historyLabels.delivery}>#{delivery.id} · {timestamp.format(delivery.deliveredAt)}</DeliveryCell>
+                        <th scope="row" role="rowheader" className="delivery-row-title">{line.position.product.name} (#{line.positionId})</th>
+                        <DeliveryCell label={historyLabels.batch}>#{line.batchId}</DeliveryCell>
+                        <DeliveryCell label={historyLabels.bestBefore}>{date.format(line.batch.bestBefore)}</DeliveryCell>
+                        <DeliveryCell label={historyLabels.quantity}>{line.quantity}</DeliveryCell>
                       </tr>
                     )))}</tbody>
                   </table>
