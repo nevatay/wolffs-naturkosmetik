@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import { db } from "@/lib/db";
 import { integer } from "@/lib/inventory";
 import { Header } from "../../header";
@@ -14,7 +14,7 @@ const pageSize = 30;
 export default async function TestOutboxPage({ searchParams }: {
   searchParams: Promise<{ seite?: string | string[] }>;
 }) {
-  await connection();
+  await requireAdmin();
   const { seite } = await searchParams;
   const requested = typeof seite === "string" ? integer(seite) ?? 1 : 1;
   const { entries, page, pages, state } = await db.$transaction(async (tx) => {
@@ -34,7 +34,7 @@ export default async function TestOutboxPage({ searchParams }: {
     <main className="shell dashboard">
       <h1>Testpostausgang</h1>
       <p className="muted">Lokale E-Mail-Vorschau ohne echten Versand.</p>
-      <Link className="checkout-link" href="/stammkundinnen">Zurück zu Stammkundinnen</Link>
+      <Link prefetch={false} className="checkout-link" href="/stammkundinnen">Zurück zu Stammkundinnen</Link>
       {entries.length ? <ul className="mt-4 space-y-4">
         {entries.map((entry) => <li key={entry.id} className="panel stock">
           <h2>{entry.subject}</h2>
@@ -49,9 +49,9 @@ export default async function TestOutboxPage({ searchParams }: {
         <p>{state ? "Derzeit gibt es keine Testnachrichten." : "Der Prüfprozess wurde noch nicht gestartet."}</p>
       </section>}
       {pages > 1 && <nav className="mt-4 flex flex-wrap items-center gap-4" aria-label="Seiten des Testpostausgangs">
-        {page > 1 && <Link className="checkout-link" href={`?seite=${page - 1}`} rel="prev">Zurück</Link>}
+        {page > 1 && <Link prefetch={false} className="checkout-link" href={`?seite=${page - 1}`} rel="prev">Zurück</Link>}
         <span className="muted tabular-nums">Seite {page} von {pages}</span>
-        {page < pages && <Link className="checkout-link" href={`?seite=${page + 1}`} rel="next">Weiter</Link>}
+        {page < pages && <Link prefetch={false} className="checkout-link" href={`?seite=${page + 1}`} rel="next">Weiter</Link>}
       </nav>}
     </main>
   </>;

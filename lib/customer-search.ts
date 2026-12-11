@@ -27,7 +27,7 @@ export function isSharedHandle(handle: string | null, counts: ReadonlyMap<string
   return handle !== null && (counts.get(fold(handle)) ?? 0) > 1;
 }
 
-export function searchCustomers(customers: readonly CustomerResult[], query: string, requestedPage: number) {
+export function searchCustomers<T extends CustomerResult>(customers: readonly T[], query: string, requestedPage: number) {
   const search = fold(query.trim());
   const nameSearch = nameSearchKey(search);
   const handleSearch = search.replace(/^@/, "") || search;

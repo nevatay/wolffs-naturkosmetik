@@ -5,7 +5,7 @@ import { Header } from "../header";
 export default function ErrorPage({ reset }: { reset: () => void }) {
   return (
     <>
-      <Header active="order" />
+      <Header />
       <main className="shell dashboard checkout">
         <h1>Bestellseite vorübergehend nicht verfügbar</h1>
         <div className="panel">

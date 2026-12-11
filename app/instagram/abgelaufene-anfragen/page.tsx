@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import { db } from "@/lib/db";
 import { getExpiredRequests } from "@/lib/expired-requests";
 import { followUpMessage, instagramProfile } from "@/lib/follow-up-message";
@@ -14,14 +14,14 @@ const date = new Intl.DateTimeFormat("de-DE", {
 });
 
 export default async function ExpiredRequestsPage() {
-  await connection();
+  await requireAdmin();
   const requests = await getExpiredRequests(db);
 
   return <>
     <Header active="instagram" />
     <main className="shell dashboard">
       <h1>Abgelaufene Anfragen</h1>
-      <Link className="checkout-link" href="/instagram">Zurück zu Kunden &amp; Instagram</Link>
+      <Link prefetch={false} className="checkout-link" href="/instagram">Zurück zu Kunden &amp; Instagram</Link>
       {requests.length ? <ul className="mt-4 space-y-4">
         {requests.map(({ id, channel, confirmationExpiresAt, customer, duplicateHandle }) => {
           const message = followUpMessage(customer.name, id);
@@ -36,7 +36,7 @@ export default async function ExpiredRequestsPage() {
             <p className="mt-2 break-words">{customer.email}
               {handle && <> · @{handle}{duplicateHandle && <span className="badge ml-2">Handle mehrfach vergeben</span>}</>}
             </p>
-            <Link className="checkout-link" href={`/instagram?customer=${customer.id}#customer-order-${id}`}>Anfrage in der Bestellhistorie öffnen</Link>
+            <Link prefetch={false} className="checkout-link" href={`/instagram?customer=${customer.id}#customer-order-${id}`}>Anfrage in der Bestellhistorie öffnen</Link>
             <ContactDraft email={customer.email} initialSubject={message.subject} initialBody={message.body} profile={profile} />
           </li>;
         })}

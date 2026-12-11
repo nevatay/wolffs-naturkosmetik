@@ -162,3 +162,15 @@ Die Prüfung einer Kopie der lokalen Entwicklungsdatenbank am 11.12.2026 ergab 1
 Die Umsetzung verwendet die bestehende Stornokennzeichnung als gemeinsame Grundlage. Die App berechnet Bestand und offenen Bedarf ohne stornierte Bestellungen. Lieferung und neue Rechnung prüfen die Kennzeichnung im selben Datenbankvorgang wie die Buchung. Die Korrektur benötigt keine Migration. Lieferverlauf, Rechnung und Zahlungen bleiben erhalten.
 
 Am 11.12.2026 bestanden alle 54 automatisierten Tests, die Code- und Typprüfung und der Produktionsbuild. Chromium bestätigte den Stornoablauf auf einer Datenbankkopie, einschließlich bereits geöffneter Formulare, Teillieferung, bestehender Rechnung und nachträglicher Zahlungsbuchung.
+
+## Anmeldung und Zugriffsschutz
+
+| Datum | Entscheidung | Begründung |
+| --- | --- | --- |
+| 2026-12-11 | Ein einzelnes Verwaltungskonto für Nina verwendet eine Passphrase. Einrichtung und Wechsel erfolgen lokal über `npm run admin:password` mit verdeckter Eingabe. In SQLite liegt ein mit individuellem Salz abgeleiteter scrypt-Hash. | Die vorhandene SQLite-Datenbank genügt. Die Passphrase muss weder in einer Datei noch als Befehlsargument hinterlegt werden. |
+| 2026-12-11 | Verwaltungssitzungen enden nach 60 Minuten ohne geschützten Zugriff und spätestens zwölf Stunden nach Anmeldung. Der Browser erhält einen zufälligen Sitzungswert im HttpOnly-Cookie, im Produktionsmodus mit Secure und Host-Bindung. SQLite speichert dessen Hash. Abmelden widerruft die aktuelle Sitzung. Ein Passwortwechsel widerruft alle Sitzungen. | Der Server kann den Zugriff prüfen und Sitzungen sofort widerrufen. |
+| 2026-12-11 | Das einzelne Konto hat ein gemeinsames Zeitfenster für Anmeldeversuche. Nach fünf Versuchen sind bis zum Ende des 15-Minuten-Fensters weitere Versuche gesperrt. Eine erfolgreiche Anmeldung setzt das Fenster zurück. | Die Grenze gilt auch bei parallelen Versuchen und nach Neustarts. Sie ist unabhängig von der IP-Adresse eines Browsers oder Proxys. |
+| 2026-12-11 | Verwaltungsseiten prüfen die Sitzung vor dem ersten Datenzugriff, interne Schreibaktionen prüfen sie erneut. Die öffentliche Website-Bestellung und Bestätigungslinks bleiben erreichbar. | Auch direkte Aufrufe, Unterseiten und nach der Abmeldung geöffnete Formulare unterliegen der serverseitigen Prüfung. |
+| 2026-12-11 | Neue Website-Bestellungen laufen über einen separaten Gasteintrag zum regulären Preis mit 48 Stunden Zahlungsfrist. Eine E-Mail-Adresse kann gleichzeitig zu einem Gasteintrag und einem bestehenden Kundeneintrag gehören. Historische Bestellungen bleiben bei ihrem ursprünglichen Kundeneintrag. B2B-Konditionen und Stammkundinnenvorteile im Website-Checkout werden separat entschieden. | Eine unbestätigte E-Mail-Eingabe übernimmt keine interne Identität oder individuelle Konditionen. |
+
+Die Gastregel ersetzt die frühere automatische Zuordnung öffentlicher Bestellungen zu einem bestehenden Kundenkonto anhand der E-Mail-Adresse. Die Migration wurde auf einer Kopie der Entwicklungsdatenbank geprüft. Alle vorhandenen Werte in den 15 Fachtabellen sowie alle Fremdschlüssel blieben erhalten.

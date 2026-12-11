@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "admin:password": "node --import tsx scripts/admin-password.ts",
     "notifications:watch": "node --import tsx scripts/watch-test-notifications.ts",
     "test": "prisma generate && node --import tsx --test tests/*.test.ts",
     "postinstall": "prisma generate"

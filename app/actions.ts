@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/admin-access";
 import { bookBatch, createProduct, updateProduct, type FormState } from "@/lib/inventory";
 
 async function save(operation: typeof createProduct, data: FormData): Promise<FormState> {
+  await requireAdmin();
   try {
     const result = await operation(db, data);
     if (result.errors) return { ...result, values: Object.fromEntries(data) };

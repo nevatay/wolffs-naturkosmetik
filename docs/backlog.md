@@ -288,6 +288,16 @@ Am 11.12.2026 geprüft. Die Korrektur betrifft auch die Bestandsanzeige (F-001),
 | Chromium · Storno und Zahlung | Veraltete Liefer- und Rechnungsformulare wurden serverseitig abgewiesen. Nach einer Teillieferung blieben Chargenzuordnung, Rechnung und erste Zahlung erhalten. Der Zahlungseingang zur vorhandenen Rechnung ließ sich bei sichtbarem Stornostatus buchen. Die sechs freien Stück konnten anschließend erneut bestellt und geliefert werden. |
 | Gesamtprüfung | Alle 54 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. Für Buchungen wurde eine separate Datenbankkopie verwendet. |
 
+## Nachprüfung der Verwaltungsanmeldung und des öffentlichen Checkouts
+
+| Prüfung | Beobachtung |
+|---|---|
+| An- und Abmeldung | Chromium prüfte die verdeckte Kontoeinrichtung, die mobile Anmeldung, falsche Zugangsdaten, das Secure-Cookie im Produktionsmodus und die Abmeldung. Danach führten direkte Aufrufe, Rücknavigation und die Übermittlung eines bereits geöffneten internen Formulars wieder zur Anmeldung. |
+| Verwaltungsseiten und Buchungen | Alle neun internen Routen einschließlich Unterseiten wurden mit und ohne Sitzung geprüft. Ein Vorabruf ohne Sitzung enthielt keine Kundendaten. Mit Sitzung ließen sich Lieferung, Rechnung und Teilzahlung buchen. |
+| F-002, F-003 und F-005 | Ein Gast bestellte ohne Anmeldung zum regulären Preis, obwohl seine E-Mail auch einem Wiederverkäufer gehörte. Der gültige Bestätigungslink funktionierte ohne Anmeldung. Abgelaufene und ungültige Links wurden abgewiesen. |
+| Gesamtprüfung | Alle 57 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild waren erfolgreich. Die Migration erhielt auf der Prüfungskopie die vorhandenen Fachdaten. |
+| Manueller Test mit der lokalen Entwicklungsdatenbank | Anmeldung und Abmeldung waren erfolgreich. Der Zugriff auf die Verwaltung war ohne Anmeldung gesperrt. Die bisherigen Lagerdaten waren nach der Migration weiterhin vorhanden. |
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |

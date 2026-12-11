@@ -2,12 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/admin-access";
 import { bookFairSale, type FairState } from "@/lib/fair";
 import { createConfirmationOrder, type InstagramState } from "@/lib/instagram";
 
 export type SalesState = FairState & InstagramState;
 
 export async function saveSale(_state: SalesState, data: FormData): Promise<SalesState> {
+  await requireAdmin();
   const values = Object.fromEntries([...data].filter(([key]) =>
     key === "customerId" || /^(quantity|handed-over|allergen)-[0-9]+$/.test(key),
   ));

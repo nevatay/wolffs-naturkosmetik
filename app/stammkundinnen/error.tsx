@@ -1,10 +1,8 @@
 "use client";
 
-import { Header } from "../header";
 
 export default function ErrorPage({ reset }: { reset: () => void }) {
   return <>
-    <Header active="loyalty" />
     <main className="shell dashboard">
       <h1>Stammkundinnen</h1>
       <div className="panel">

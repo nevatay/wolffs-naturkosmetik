@@ -15,7 +15,7 @@ export default async function CheckoutPage() {
 
   return (
     <>
-      <Header active="order" />
+      <Header />
       <main className="shell dashboard checkout">
         <h1>Website-Bestellung</h1>
         {products.length ? (

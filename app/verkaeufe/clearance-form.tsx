@@ -63,7 +63,7 @@ export function ClearanceForm({
         {recommendation && <>
           <p>Letzter abgeschlossener Kauf von {product.name} am {purchaseDate.format(new Date(recommendation.recent))}.
             {" "}{recommendation.loyal && <span className="badge">Aktive Stammkundin</span>}</p>
-          <Link className="checkout-link" href={`/instagram?customer=${recommendation.id}#order-history-heading`}>Bestellhistorie öffnen</Link>
+          <Link prefetch={false} className="checkout-link" href={`/instagram?customer=${recommendation.id}#order-history-heading`}>Bestellhistorie öffnen</Link>
           <div className="field">
             <label htmlFor="offer-discount">Angebotsrabatt in Prozent</label>
             <input id="offer-discount" inputMode="decimal" value={discount} onChange={(event) => setDiscount(event.target.value)} />

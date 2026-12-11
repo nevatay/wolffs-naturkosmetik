@@ -1,6 +1,15 @@
 # wolffs-naturkosmetik
 Projekt zur Entwicklung einer Anwendung für Wolff's Naturkosmetik
 
+## Ninas Verwaltungskonto einrichten
+
+1. Öffne ein Terminal im Projektordner. Installiere bei Bedarf die Abhängigkeiten mit `npm ci`.
+2. Sichere eine vorhandene SQLite-Datenbank. Wende die Migrationen mit `npx prisma migrate deploy` an und führe anschließend `npx prisma generate` aus. Standardmäßig verwendet die App `prisma/dev.db`. Falls du `DATABASE_URL` setzt, verwende denselben Wert bei Migration, Kontoeinrichtung, App und Testpostausgang.
+3. Führe `npm run admin:password` aus. Gib Ninas Passphrase verdeckt ein und wiederhole sie. Sie muss mindestens 15 Zeichen lang sein und darf höchstens 256 Byte umfassen. Für einen späteren Passwortwechsel verwendest du denselben Befehl. Er meldet alle bisherigen Sitzungen ab.
+4. Starte die lokale App mit `npm run dev -- --hostname 127.0.0.1` und öffne `http://localhost:3000/anmelden`. Gib die Passphrase ein. **Abmelden** steht in der Verwaltungsnavigation.
+
+Für eine öffentliche Bereitstellung verwende den Produktionsmodus hinter HTTPS. Der Proxy muss den öffentlichen Host korrekt weitergeben und interne Antworten vom gemeinsamen Cache ausschließen. Speichere keine Request-Bodies der Anmeldung, Cookie-Header oder vollständigen Bestätigungs-URLs in Zugriffsprotokollen. Beschränke Dateizugriff auf SQLite und Sicherungen auf die berechtigten Betriebskonten. Öffentliche Gastbestellungen und Bestätigungslinks verwenden dieselbe App und benötigen keine Verwaltungsanmeldung.
+
 ## Lokaler Testpostausgang
 
 Führe die Projektbefehle aus dem Repository-Verzeichnis aus. Starte die App mit `npm run dev`. Der folgende Befehl startet den automatischen Prüfprozess in einem zweiten Terminal.

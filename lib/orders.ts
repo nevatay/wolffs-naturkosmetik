@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client";
 import { field, getInventory, integer, type FormState } from "./inventory";
-import { applicableAgreement, paymentDeadline, positionPrice } from "./reseller";
+import { paymentDeadline, positionPrice } from "./reseller";
 
 export type CheckoutState = FormState & {
   order?: {
@@ -81,8 +81,8 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData, clock
     return await db.$transaction(async (tx) => {
       // Start with a write so SQLite serializes stock reads across database connections.
       const customer = await tx.customer.upsert({
-        where: { email },
-        create: { name, email },
+        where: { email_websiteGuest: { email, websiteGuest: true } },
+        create: { name, email, websiteGuest: true },
         update: { email },
       });
       const include = {
@@ -116,22 +116,18 @@ export async function submitWebsiteOrder(db: PrismaClient, data: FormData, clock
         if (Object.keys(errors).length) throw new CheckoutValidation(errors);
 
         const confirmedAt = now;
-        const agreement = await applicableAgreement(tx, customer, quantities, now);
-        const resellerPaymentDays = agreement?.paymentDays ?? null;
         order = await tx.order.create({
           data: {
             requestId, customerId: customer.id, orderedAt: confirmedAt, channel: "WEBSITE",
             status: "CONFIRMED", confirmedAt,
-            resellerAgreementId: agreement?.id,
-            resellerPaymentDays,
-            paymentDueAt: paymentDeadline(confirmedAt, customer.type, resellerPaymentDays),
+            paymentDueAt: paymentDeadline(confirmedAt, "PRIVATE", null),
             positions: {
               create: products.map((product) => {
                 const quantity = quantities.get(product.id)!;
                 return {
                   productId: product.id,
                   quantity,
-                  ...positionPrice(product.priceCents, agreement),
+                  ...positionPrice(product.priceCents, null),
                   openQuantity: remainingQuantity(quantity, product.availableStock),
                   confirmedAllergenInfo: product.allergenInfo || null,
                 };

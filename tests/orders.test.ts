@@ -129,10 +129,9 @@ test("BR-01: Abschicken bestätigt Website-Bestellung und startet die Zahlungsfr
   assert.deepEqual((await submitWebsiteOrder(db, data)).order, result.order);
   assert.equal((await getInventory(db, [item.id]))[0].availableStock, 3);
 
-  await db.customer.update({ where: { id: order.customerId }, data: { type: "RESELLER" } });
-  const reseller = await submitWebsiteOrder(db, checkout([[item.id, 1]], { email: "test@example.test" }));
-  assert.ok(reseller.order);
-  assert.equal(reseller.order.paymentDueAt, null);
+  const second = await submitWebsiteOrder(db, checkout([[item.id, 1]], { email: "test@example.test" }));
+  assert.ok(second.order?.paymentDueAt);
+  assert.equal((await db.order.findUniqueOrThrow({ where: { id: second.order.id } })).customerId, order.customerId);
 });
 
 test("BR-02: reserviert nur verfügbare Mengen und zeigt offenen Bedarf bei Teil- und Nullbestand", async () => {
@@ -190,7 +189,7 @@ test("F-003: Kundendaten lassen sich anlegen und pflegen, E-Mail-Adressen bleibe
   const email = `${randomUUID()}@example.test`;
   const data = form({ name: "Testkundin", email: email.toUpperCase(), type: "PRIVATE", contactHandle: "@test.kundin" });
   assert.ok((await saveCustomer(db, data)).message);
-  const customer = await db.customer.findUniqueOrThrow({ where: { email } });
+  const customer = await db.customer.findUniqueOrThrow({ where: { email_websiteGuest: { email, websiteGuest: false } } });
   assert.equal(customer.contactHandle, "test.kundin");
   assert.ok((await saveCustomer(db, data)).errors?.email);
   data.set("customerId", String(customer.id));
@@ -198,7 +197,7 @@ test("F-003: Kundendaten lassen sich anlegen und pflegen, E-Mail-Adressen bleibe
   data.set("type", "RESELLER");
   data.set("contactHandle", "");
   assert.ok((await saveCustomer(db, data)).message);
-  const updated = await db.customer.findUniqueOrThrow({ where: { email } });
+  const updated = await db.customer.findUniqueOrThrow({ where: { email_websiteGuest: { email, websiteGuest: false } } });
   assert.equal(updated.name, "Testbetrieb");
   assert.equal(updated.type, "RESELLER");
   assert.equal(updated.contactHandle, null);
@@ -500,10 +499,15 @@ test("BR-04: Grüne Ecke wechselt von 30 auf 14 Tage und erhält zwei Prozentpun
   const beforeChange = () => new Date("2026-12-09T22:59:59Z");
   const afterChange = () => new Date("2026-12-09T23:00:00Z");
   const items: [number, number][] = [[first.id, 3], [second.id, 3]];
-  const placeOrder = async (clock: () => Date, quantities = items, email = customer.email) => {
-    const result = await submitWebsiteOrder(db, checkout(quantities, { email }), clock);
-    assert.ok(result.order);
-    return db.order.findUniqueOrThrow({ where: { id: result.order.id }, include: { positions: true, resellerAgreement: true } });
+  const placeOrder = async (clock: () => Date, quantities = items, id = customer.id) => {
+    const result = await createInstagramOrder(db, form({
+      customerId: String(id),
+      ...Object.fromEntries(quantities.map(([productId, quantity]) => [`quantity-${productId}`, String(quantity)])),
+    }), clock);
+    assert.ok(result.token);
+    assert.ok((await confirmInstagramOrder(db, result.token, form({}), clock)).message);
+    const confirmed = await findInstagramOrder(db, result.token);
+    return db.order.findUniqueOrThrow({ where: { id: confirmed!.id }, include: { positions: true, resellerAgreement: true } });
   };
   const assertTerms = (order: Awaited<ReturnType<typeof placeOrder>>, priceType: string, cents: number, days: number | null) => {
     assert.ok(order.positions.every((line) => line.priceType === priceType && line.unitPriceCents === cents));
@@ -545,7 +549,7 @@ test("BR-04: Grüne Ecke wechselt von 30 auf 14 Tage und erhält zwei Prozentpun
   const other = await db.customer.create({
     data: { name: "Anderer Testbetrieb", email: `${randomUUID()}@example.test`, type: "RESELLER" },
   });
-  assertTerms(await placeOrder(afterChange, items, other.email), "B2C", 1290, null);
+  assertTerms(await placeOrder(afterChange, items, other.id), "B2C", 1290, null);
 
   assert.ok((await confirmInstagramOrder(db, request.token, form({}), afterChange)).message);
   const confirmed = await findInstagramOrder(db, request.token);
@@ -723,7 +727,7 @@ test("Offene Instagram-Anfragen verlangen aktuelle Allergenangaben und behalten 
   assert.equal(confirmed?.positions[0].confirmedAllergenInfo, null);
 });
 
-test("Kundenhistorie enthält beide Kanäle und behält Bestellungen bei einem Kundentypwechsel", async () => {
+test("Website-Gäste bleiben auch bei gleicher E-Mail von B2B-Konditionen und Kundenhistorie getrennt", async () => {
   const customer = await db.customer.create({
     data: { name: "Testkonto Historie", email: `${randomUUID()}@example.test`, type: "RESELLER" },
   });
@@ -737,6 +741,12 @@ test("Kundenhistorie enthält beide Kanäle und behält Bestellungen bei einem K
   const now = new Date("2026-12-11T00:00:00Z");
   const website = (await submitWebsiteOrder(db, checkout([[first.id, 7], [second.id, 2]], { email: customer.email }), websiteAt)).order;
   assert.ok(website);
+  const guestOrder = await db.order.findUniqueOrThrow({ where: { id: website.id }, include: { customer: true } });
+  assert.notEqual(guestOrder.customerId, customer.id);
+  assert.equal(guestOrder.customer.email, customer.email);
+  assert.equal(guestOrder.customer.websiteGuest, true);
+  assert.equal(guestOrder.resellerAgreementId, null);
+  assert.equal(guestOrder.paymentDueAt?.getTime(), websiteAt().getTime() + 48 * 3_600_000);
   const websiteLine = await db.orderPosition.findFirstOrThrow({ where: { orderId: website.id, productId: first.id } });
   assert.ok((await bookDelivery(db, website.id, form({
     requestId: randomUUID(), [`quantity-${websiteLine.id}`]: "3",
@@ -766,25 +776,27 @@ test("Kundenhistorie enthält beide Kanäle und behält Bestellungen bei einem K
   const other = (await submitWebsiteOrder(db, checkout([[first.id, 1]]), websiteAt)).order;
   assert.ok(other);
   const history = await getCustomerOrderHistory(db, customer.id, now);
-  assert.deepEqual(history.map(({ id }) => id), [tiedOrder.id, pending.order.id, delivered.order.id, website.id, expired.order.id]);
+  assert.deepEqual(history.map(({ id }) => id), [pending.order.id, delivered.order.id, expired.order.id]);
   assert.deepEqual(history.map(({ channel, orderStatus, deliveryStatus }) => [channel, orderStatus, deliveryStatus]), [
-    ["WEBSITE", "Bestätigt", "Lieferung offen"],
     ["INSTAGRAM", "Wartet auf Bestätigung", "Noch nicht freigegeben"],
     ["INSTAGRAM", "Bestätigt", "Vollständig geliefert"],
-    ["WEBSITE", "Bestätigt", "Teilweise geliefert"],
     ["INSTAGRAM", "Link abgelaufen", "Noch nicht freigegeben"],
   ]);
-  assert.equal(history[1].positions[0].openDemand, null);
-  assert.equal(history[2].positions[0].remaining, 0);
-  assert.deepEqual(history[2].confirmedAt, confirmedAt());
-  assert.deepEqual(history[3].orderedAt, websiteAt());
-  assert.equal(history[3].resellerPaymentDays, 14);
-  assert.deepEqual(history[3].positions.map((line) => ({
+  assert.equal(history[0].positions[0].openDemand, null);
+  assert.equal(history[1].positions[0].remaining, 0);
+  assert.deepEqual(history[1].confirmedAt, confirmedAt());
+  assert.equal(history[1].resellerPaymentDays, 14);
+  const guestHistory = await getCustomerOrderHistory(db, guestOrder.customerId, now);
+  assert.deepEqual(guestHistory.map(({ id }) => id), [tiedOrder.id, website.id]);
+  assert.equal(guestHistory[1].deliveryStatus, "Teilweise geliefert");
+  assert.deepEqual(guestHistory[1].orderedAt, websiteAt());
+  assert.equal(guestHistory[1].resellerPaymentDays, null);
+  assert.deepEqual(guestHistory[1].positions.map((line) => ({
     name: line.product.name, quantity: line.quantity, delivered: line.deliveredQuantity,
     remaining: line.remaining, open: line.openDemand, cents: line.unitPriceCents, type: line.priceType,
   })), [
-    { name: first.name, quantity: 7, delivered: 3, remaining: 4, open: 2, cents: 1161, type: "B2B" },
-    { name: second.name, quantity: 2, delivered: 0, remaining: 2, open: 0, cents: 1161, type: "B2B" },
+    { name: first.name, quantity: 7, delivered: 3, remaining: 4, open: 2, cents: 1290, type: "B2C" },
+    { name: second.name, quantity: 2, delivered: 0, remaining: 2, open: 0, cents: 1290, type: "B2C" },
   ]);
 
   await db.product.update({ where: { id: first.id }, data: { priceCents: 1590 } });
@@ -792,6 +804,10 @@ test("Kundenhistorie enthält beide Kanäle und behält Bestellungen bei einem K
     await db.customer.update({ where: { id: customer.id }, data: { type } });
     assert.deepEqual(await getCustomerOrderHistory(db, customer.id, now), history);
   }
+  assert.deepEqual(await getCustomerOrderHistory(db, guestOrder.customerId, now), guestHistory);
+  assert.ok((await saveCustomer(db, form({
+    customerId: String(guestOrder.customerId), name: guestOrder.customer.name, email: customer.email, type: "RESELLER",
+  }))).errors?.form);
   const otherOrder = await db.order.findUniqueOrThrow({ where: { id: other.id } });
   assert.deepEqual((await getCustomerOrderHistory(db, otherOrder.customerId, now)).map(({ id }) => id), [other.id]);
 });

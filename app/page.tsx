@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import { PackageOpen } from "lucide-react";
 import { db } from "@/lib/db";
 import { clearanceQuantity, getInventory } from "@/lib/inventory";
@@ -18,7 +18,7 @@ const timestamp = new Intl.DateTimeFormat("de-DE", {
 });
 
 export default async function Home() {
-  await connection();
+  await requireAdmin();
   const now = new Date();
   const [products, suggestions] = await Promise.all([
     getInventory(db, undefined, now),
@@ -43,7 +43,7 @@ export default async function Home() {
         </div>
         <section className="panel" id="restposten" aria-labelledby="clearance-heading">
           <h2 id="clearance-heading">Mögliche Restposten</h2>
-          <Link className="checkout-link" href="/stammkundinnen">Stammkundinnen zuerst informieren</Link>
+          <Link prefetch={false} className="checkout-link" href="/stammkundinnen">Stammkundinnen zuerst informieren</Link>
           {clearance.length === 0 ? <p className="muted">Aktuell gibt es keine Chargen mit Restbestand und weniger als 30 Tagen Restlaufzeit.</p> : (
             <div className="table-scroll">
               <table>

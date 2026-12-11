@@ -2,10 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/admin-access";
 import type { FormState } from "@/lib/inventory";
 import { excludeLoyaltyOrder, extendLoyalty } from "@/lib/loyalty";
 
 async function save(operation: typeof extendLoyalty, data: FormData): Promise<FormState> {
+  await requireAdmin();
   const result = await operation(db, data);
   if (result.errors) return { ...result, values: Object.fromEntries(data) };
   revalidatePath("/stammkundinnen");

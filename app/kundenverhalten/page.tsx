@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import { ArrowDown, ArrowUp, ChartNoAxesColumnIncreasing } from "lucide-react";
 import { customerTypeLabel, getCustomerBehavior, sortCustomers, type CustomerSort } from "@/lib/customer-behavior";
 import { db } from "@/lib/db";
@@ -44,7 +44,7 @@ function BarChart({ id, title, unit, entries }: {
 export default async function CustomerBehaviorPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await connection();
+  await requireAdmin();
   const params = await searchParams;
   const days = params.days === "30" ? 30 : params.days === "90" ? 90 : 365;
   const type = params.type === "PRIVATE" || params.type === "RESELLER" ? params.type : undefined;
@@ -112,7 +112,7 @@ export default async function CustomerBehaviorPage({ searchParams }: {
                         const direction = active ? (descending ? "asc" : "desc") : (key === "name" ? "asc" : "desc");
                         return (
                           <th key={key} scope="col" aria-sort={active ? (descending ? "descending" : "ascending") : undefined}>
-                            <Link href={{ pathname: "/kundenverhalten", query: { days, type: type ?? "", sort: key, direction } }}>
+                            <Link prefetch={false} href={{ pathname: "/kundenverhalten", query: { days, type: type ?? "", sort: key, direction } }}>
                               {title}
                               {active && (descending ? <ArrowDown size={15} aria-hidden="true" /> : <ArrowUp size={15} aria-hidden="true" />)}
                             </Link>
@@ -125,7 +125,7 @@ export default async function CustomerBehaviorPage({ searchParams }: {
                     {rows.map((row) => (
                       <tr key={row.id}>
                         <th scope="row">
-                          <Link href={`/instagram?customer=${row.id}#order-history-heading`}>{row.name}</Link>
+                          <Link prefetch={false} href={`/instagram?customer=${row.id}#order-history-heading`}>{row.name}</Link>
                           <div className="muted">{customerTypeLabel[row.type]}</div>
                         </th>
                         <td>{number.format(row.orders)}</td>

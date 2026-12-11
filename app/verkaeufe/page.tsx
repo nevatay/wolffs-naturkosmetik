@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import { db } from "@/lib/db";
 import { clearanceQuantity, getInventory, integer } from "@/lib/inventory";
 import { allergenVersion, checkoutRevision } from "@/lib/orders";
@@ -15,7 +15,7 @@ import { ClearanceForm } from "./clearance-form";
 export const metadata = { title: "E-Mail & Messe" };
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<{ charge?: string | string[] }> }) {
-  await connection();
+  await requireAdmin();
   const { charge } = await searchParams;
   const batchId = typeof charge === "string" ? integer(charge) : undefined;
   const now = new Date();
@@ -42,7 +42,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     <Header active="sales" />
     <main className="shell dashboard">
       <h1>{charge === undefined ? "E-Mail-Bestellungen & Messeverkäufe" : "Restpostenverkauf"}</h1>
-      <p><Link className="checkout-link" href="/#restposten">Zur Restpostenübersicht</Link></p>
+      <p><Link prefetch={false} className="checkout-link" href="/#restposten">Zur Restpostenübersicht</Link></p>
       <div className="forms-grid">
         {charge === undefined ? <SalesForm customers={customers.map((customer) => ({ ...customer, loyalty: active.has(customer.id) }))} products={products} requestId={randomUUID()}
           emailToken={randomBytes(32).toString("base64url")} publicOrigin={process.env.PUBLIC_APP_ORIGIN} />

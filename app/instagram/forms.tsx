@@ -4,7 +4,7 @@ import { useActionState, useState, useSyncExternalStore } from "react";
 import { Feedback, Field, value } from "../forms";
 import { createInstagramAction, saveAgreementAction, saveCustomerAction } from "./actions";
 
-type Customer = { id: number; name: string; email: string; type: string; contactHandle: string | null };
+type Customer = { id: number; name: string; email: string; type: string; contactHandle: string | null; websiteGuest: boolean };
 type Product = { id: number; name: string };
 const subscribe = () => () => {};
 const browserOrigin = () => window.location.origin;
@@ -62,7 +62,8 @@ export function CustomerForm({ customer }: { customer?: Customer }) {
         </Field>
         <Field name="type" label="Kundentyp" error={state.errors?.type}>
           {(props) => <select {...props} defaultValue={current("type", "PRIVATE")}>
-            <option value="PRIVATE">Privatkunde</option><option value="RESELLER">Wiederverkäufer</option>
+            <option value="PRIVATE">Privatkunde</option>
+            {!customer?.websiteGuest && <option value="RESELLER">Wiederverkäufer</option>}
           </select>}
         </Field>
         <Field name="contactHandle" label="Instagram-Handle" required={false} error={state.errors?.contactHandle}>

@@ -1,7 +1,7 @@
 import { salesChannelLabel } from "@/lib/sales-channel";
 import { randomUUID } from "node:crypto";
 import { PackageOpen } from "lucide-react";
-import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import { db } from "@/lib/db";
 import { deliveryStock, getInventory } from "@/lib/inventory";
 import { deliveryStatus } from "@/lib/deliveries";
@@ -16,7 +16,7 @@ const timestamp = new Intl.DateTimeFormat("de-DE", {
 export const metadata = { title: "Auslieferung", robots: { index: false, follow: false } };
 
 export default async function DeliveriesPage() {
-  await connection();
+  await requireAdmin();
   const orders = await db.order.findMany({
     where: { status: "CONFIRMED" },
     orderBy: [{ orderedAt: "desc" }, { id: "desc" }],

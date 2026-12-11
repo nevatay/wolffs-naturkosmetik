@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import { getCustomerOrderHistory } from "@/lib/customer-orders";
 import { searchCustomers } from "@/lib/customer-search";
 import { db } from "@/lib/db";
@@ -15,7 +15,7 @@ const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFracti
 export default async function InstagramPage({ searchParams }: {
   searchParams: Promise<{ q?: string | string[]; customer?: string | string[]; page?: string | string[] }>;
 }) {
-  await connection();
+  await requireAdmin();
   const params = await searchParams;
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 254) : "";
   const customerId = typeof params.customer === "string" ? integer(params.customer) : undefined;
@@ -23,7 +23,7 @@ export default async function InstagramPage({ searchParams }: {
   const now = new Date();
   const [customers, customer, inventory, orders, loyalty] = await Promise.all([
     db.customer.findMany({
-      select: { id: true, name: true, email: true, type: true, contactHandle: true },
+      select: { id: true, name: true, email: true, type: true, contactHandle: true, websiteGuest: true },
     }),
     customerId ? db.customer.findUnique({
       where: { id: customerId }, include: { agreements: { orderBy: { validFrom: "desc" } } },
@@ -49,7 +49,7 @@ export default async function InstagramPage({ searchParams }: {
       <Header active="instagram" />
       <main className="shell dashboard">
         <h1>Kunden &amp; Instagram</h1>
-        <p className="mb-4"><Link className="checkout-link" href="/instagram/abgelaufene-anfragen">Abgelaufene Anfragen</Link></p>
+        <p className="mb-4"><Link prefetch={false} className="checkout-link" href="/instagram/abgelaufene-anfragen">Abgelaufene Anfragen</Link></p>
         <section id="kundentreffer" className="panel mb-5 scroll-mt-4">
           <form action="/instagram">
             <div className="field">
@@ -69,7 +69,7 @@ export default async function InstagramPage({ searchParams }: {
                       href={`${resultsUrl(page, entry.id)}#kundenauswahl`}>
                       <span className="font-semibold text-[var(--green)] underline">{entry.name}</span>
                       <span className="muted block break-words">
-                        {entry.email} · {entry.type === "RESELLER" ? "Wiederverkäufer" : "Privatkunde"} · Kunden-ID {entry.id}
+                        {entry.email} · {entry.websiteGuest ? "Website-Gast" : entry.type === "RESELLER" ? "Wiederverkäufer" : "Privatkunde"} · Kunden-ID {entry.id}
                       </span>
                       {entry.contactHandle && <span className="muted">
                         @{entry.contactHandle}{entry.duplicateHandle && <span className="badge ml-2">Handle mehrfach vergeben</span>}
@@ -85,7 +85,7 @@ export default async function InstagramPage({ searchParams }: {
               </nav>}
             </>
           ) : <p className="muted mt-4">{query ? "Keine passenden Kundeneinträge gefunden." : "Noch keine Kundeneinträge vorhanden."}</p>}
-          {customer && <Link className="checkout-link" href="/instagram">Neuen Kundeneintrag anlegen</Link>}
+          {customer && <Link prefetch={false} className="checkout-link" href="/instagram">Neuen Kundeneintrag anlegen</Link>}
         </section>
         {customer && (
           <div className="mb-4 flex flex-wrap items-baseline gap-x-4">

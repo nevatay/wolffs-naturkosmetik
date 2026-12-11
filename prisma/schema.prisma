@@ -7,6 +7,28 @@ datasource db {
   provider = "sqlite"
 }
 
+model AdminAccount {
+  id           Int            @id
+  passwordHash String
+  sessions     AdminSession[]
+}
+
+model AdminSession {
+  tokenHash  String       @id
+  accountId  Int
+  account    AdminAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  lastSeenAt DateTime
+  expiresAt  DateTime
+
+  @@index([expiresAt])
+}
+
+model AdminLoginWindow {
+  id        Int      @id
+  startedAt DateTime
+  attempts  Int
+}
+
 model Product {
   id           Int             @id @default(autoincrement())
   name         String
@@ -68,13 +90,16 @@ enum PriceType {
 model Customer {
   id            Int          @id @default(autoincrement())
   name          String
-  email         String       @unique
+  email         String
+  websiteGuest  Boolean      @default(false)
   type          CustomerType @default(PRIVATE)
   contactHandle String?
   orders        Order[]
   agreements    ResellerAgreement[]
   loyaltyExtensions LoyaltyExtension[]
   testNotifications TestNotification[]
+
+  @@unique([email, websiteGuest])
 }
 
 model ResellerAgreement {

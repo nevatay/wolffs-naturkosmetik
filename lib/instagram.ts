@@ -30,8 +30,14 @@ export async function saveCustomer(db: PrismaClient, data: FormData): Promise<Fo
 
   const values = { name, email, type, contactHandle } as const;
   try {
-    if (id) await db.customer.update({ where: { id }, data: values });
-    else await db.customer.create({ data: values });
+    if (id) {
+      const saved = await db.customer.updateMany({
+        where: { id, ...(type === "RESELLER" ? { websiteGuest: false } : {}) }, data: values,
+      });
+      if (!saved.count) {
+        return { errors: { form: "Dieser Kundeneintrag wurde nicht gefunden oder ist ein Website-Gast." } };
+      }
+    } else await db.customer.create({ data: values });
     return { message: "Kundendaten gespeichert." };
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error) {
