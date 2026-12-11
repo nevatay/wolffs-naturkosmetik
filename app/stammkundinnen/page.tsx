@@ -36,6 +36,7 @@ export default async function LoyaltyPage({ searchParams }: {
     <Header active="loyalty" />
     <main className="shell dashboard">
       <h1>Stammkundinnen</h1>
+      <p className="mb-4"><Link className="checkout-link" href="/stammkundinnen/testpostausgang">Testpostausgang</Link></p>
       <div className="forms-grid">
         <section className="panel" aria-labelledby="loyalty-active">
           <h2 id="loyalty-active">Aktiver Status</h2>

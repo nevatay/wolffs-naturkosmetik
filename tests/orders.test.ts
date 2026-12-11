@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { promisify } from "node:util";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client";
+import { checkTestNotifications } from "../lib/test-notifications";
 import { getExpiredRequests } from "../lib/expired-requests";
 import { followUpMailto, followUpMessage, instagramProfile } from "../lib/follow-up-message";
 import { getCustomerOrderHistory } from "../lib/customer-orders";
@@ -1437,4 +1439,101 @@ test("F-011 · Kontaktentwurf codiert Empfänger, bearbeiteten Betreff und Nachr
   assert.equal(instagramProfile("test.profil"), "https://www.instagram.com/test.profil/");
   assert.equal(instagramProfile("../test"), undefined);
   assert.equal(instagramProfile(".."), undefined);
+});
+
+test("F-012 · BR-03 und BR-05: Testpostausgang reagiert auf Freigabe und Restpostenfenster und bleibt bei paralleler Prüfung eindeutig", async () => {
+  const started = new Date("2026-06-15T08:00:00Z");
+  const live = new Date("2026-06-15T10:00:00Z");
+  const publicAt = new Date("2026-06-16T10:00:00Z");
+  const clearanceAt = new Date("2026-06-17T10:00:00Z");
+  const day = 86_400_000;
+  const historyProduct = await product("F-012 Historie", 0);
+  const old = await product("F-012 bisheriger Restposten", 0);
+  const approaching = await product("F-012 neuer Restposten", 0);
+  const preview = await product("F-012 Vorabcharge", 0);
+  const regular = await product("F-012 reguläre Charge", 0);
+  const reserved = await product("F-012 reservierte Charge", 0);
+  const missedPreview = await product("F-012 verpasste Vorabcharge", 0);
+
+  const active = await loyaltyCustomer();
+  const grace = await loyaltyCustomer();
+  const extended = await loyaltyCustomer();
+  const inactive = await loyaltyCustomer();
+  const reseller = await loyaltyCustomer("RESELLER");
+  for (let index = 0; index < 6; index++) {
+    await loyaltyOrder(active.id, historyProduct.id, new Date(started.getTime() - (10 + index) * day));
+    await loyaltyOrder(grace.id, historyProduct.id, new Date(started.getTime() - (index ? 10 + index : 365) * day));
+    await loyaltyOrder(reseller.id, historyProduct.id, new Date(started.getTime() - (10 + index) * day));
+    if (index < 5) await loyaltyOrder(inactive.id, historyProduct.id, new Date(started.getTime() - (10 + index) * day));
+  }
+  await db.loyaltyExtension.create({ data: {
+    customerId: extended.id, recordedAt: started, through: new Date("2026-06-15"), reason: "Testverlängerung",
+  } });
+
+  const addBatch = async (
+    productId: number, bestBefore: string, extra: { availableQuantity?: number; bookedAt?: Date; previewStartsAt?: Date; publicStartsAt?: Date } = {},
+  ) => db.batch.create({ data: {
+    productId, manufacturedOn: new Date("2026-06-01"), bestBefore: new Date(bestBefore),
+    producedQuantity: 4, availableQuantity: 4, ...extra,
+  } });
+  const oldBatch = await addBatch(old.id, "2026-06-24");
+  const restBatch = await addBatch(approaching.id, "2026-07-16");
+  const previewBatch = await addBatch(preview.id, "2026-07-30", { previewStartsAt: live, publicStartsAt: publicAt });
+  const missedBatch = await addBatch(missedPreview.id, "2026-07-30", {
+    previewStartsAt: new Date("2026-06-15T11:00:00Z"), publicStartsAt: new Date("2026-06-16T11:00:00Z"),
+  });
+  assert.deepEqual(await checkTestNotifications(db, started), { initialized: true, created: 0 });
+  assert.ok(await db.testNotificationEvent.findUnique({ where: { batchId_kind: { batchId: oldBatch.id, kind: "CLEARANCE" } } }));
+
+  const bookedAt = new Date("2026-06-15T08:15:00Z");
+  assert.ok((await bookBatch(db, form({
+    productId: String(regular.id), producedQuantity: "4", manufacturedOn: "2026-06-01", bestBefore: "2026-08-01",
+  }), bookedAt)).message);
+  const regularBatch = await db.batch.findFirstOrThrow({ where: { productId: regular.id } });
+  assert.deepEqual(regularBatch.bookedAt, bookedAt);
+  const held = await addBatch(reserved.id, "2026-08-01", { bookedAt });
+  const reservation = await submitWebsiteOrder(db, checkout([[reserved.id, 4]]), () => bookedAt);
+  assert.ok(reservation.order);
+
+  const notifications = () => db.testNotification.findMany({
+    where: {
+      event: { batchId: { in: [oldBatch.id, restBatch.id, previewBatch.id, regularBatch.id, held.id, missedBatch.id] } },
+      customerId: { in: [active.id, grace.id, extended.id, inactive.id, reseller.id] },
+    },
+    include: { event: true }, orderBy: { id: "asc" },
+  });
+  await checkTestNotifications(db, new Date(live.getTime() - 1));
+  assert.deepEqual((await notifications()).map(({ event }) => event.batchId), Array(3).fill(regularBatch.id));
+
+  // The actual watcher runs in a separate process. Independent event loops allow
+  // one synchronous SQLite writer to wait while the other completes its transaction.
+  const worker = `
+    const { db } = require("./lib/db.ts");
+    const { checkTestNotifications } = require("./lib/test-notifications.ts");
+    checkTestNotifications(db, new Date(process.argv[1]))
+      .then(result => console.log(result.created))
+      .catch(error => { console.error(error); process.exitCode = 1; })
+      .finally(() => db.$disconnect());
+  `;
+  const runWorker = (now: Date) => promisify(execFile)(
+    process.execPath, ["--import", "tsx", "--eval", worker, now.toISOString()],
+    { env: { ...process.env, DATABASE_URL: url } },
+  );
+  const concurrent = await Promise.all([runWorker(live), runWorker(live)]);
+  assert.equal(concurrent.filter(({ stdout }) => Number(stdout) === 0).length, 1);
+  await runWorker(new Date("2026-06-16T11:00:00Z"));
+  await runWorker(clearanceAt);
+  assert.equal((await checkTestNotifications(db, clearanceAt)).created, 0);
+
+  const entries = await notifications();
+  const recipients = (batchId: number) => entries.filter(({ event }) => event.batchId === batchId)
+    .map(({ customerId }) => customerId).sort((a, b) => a - b);
+  assert.deepEqual(recipients(previewBatch.id), [active.id, grace.id, extended.id]);
+  assert.deepEqual(recipients(restBatch.id), [active.id, grace.id]);
+  for (const id of [oldBatch.id, missedBatch.id, held.id]) assert.deepEqual(recipients(id), []);
+  const previewEntry = entries.find(({ event }) => event.batchId === previewBatch.id);
+  assert.match(previewEntry!.body, /16\.06\.2026, 12:00 Uhr/);
+  const clearanceEntry = entries.find(({ event }) => event.batchId === restBatch.id);
+  assert.match(clearanceEntry!.body, /16\.07\.2026/);
+  assert.equal((await db.batch.findUniqueOrThrow({ where: { id: previewBatch.id } })).availableQuantity, 4);
 });

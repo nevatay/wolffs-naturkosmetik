@@ -154,7 +154,7 @@ export async function bookBatch(db: PrismaClient, data: FormData, now = new Date
   if (!product) return { errors: { productId: "Dieses Produkt wurde nicht gefunden." } };
 
   await db.batch.create({
-    data: { productId, producedQuantity, availableQuantity: producedQuantity, manufacturedOn, bestBefore, previewStartsAt, publicStartsAt },
+    data: { productId, producedQuantity, availableQuantity: producedQuantity, manufacturedOn, bestBefore, bookedAt: now, previewStartsAt, publicStartsAt },
   });
   return { message: "Charge eingebucht. Der Bestand wurde aktualisiert." };
 }

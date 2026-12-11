@@ -32,9 +32,11 @@ model Batch {
   bestBefore        DateTime
   producedQuantity  Int
   availableQuantity Int
+  bookedAt          DateTime?
   previewStartsAt   DateTime?
   publicStartsAt    DateTime?
   deliveryLines     DeliveryLine[]
+  testNotificationEvents TestNotificationEvent[]
 
   @@index([productId, bestBefore])
 }
@@ -72,6 +74,7 @@ model Customer {
   orders        Order[]
   agreements    ResellerAgreement[]
   loyaltyExtensions LoyaltyExtension[]
+  testNotifications TestNotification[]
 }
 
 model ResellerAgreement {
@@ -206,4 +209,40 @@ model LoyaltyExclusion {
   order      Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
   reason     LoyaltyExclusionReason
   recordedAt DateTime
+}
+
+model TestNotificationProcess {
+  id        Int      @id
+  startedAt DateTime
+}
+
+enum TestNotificationKind {
+  NEW_BATCH
+  CLEARANCE
+}
+
+model TestNotificationEvent {
+  id            Int                  @id @default(autoincrement())
+  batchId       Int
+  batch         Batch                @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  kind          TestNotificationKind
+  notifications TestNotification[]
+
+  @@unique([batchId, kind])
+}
+
+model TestNotification {
+  id            Int                   @id @default(autoincrement())
+  eventId       Int
+  event         TestNotificationEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  customerId    Int
+  customer      Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  recipientName String
+  recipientEmail String
+  subject       String
+  body          String
+  createdAt     DateTime
+
+  @@unique([eventId, customerId])
+  @@index([createdAt])
 }
