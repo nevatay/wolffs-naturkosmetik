@@ -47,17 +47,17 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ t
         )}
         {!confirmed && order.resellerPaymentDays !== null && <p>Zahlungsziel ab Bestätigung: {order.resellerPaymentDays} Tage.</p>}
         <div className="table-scroll">
-          <table>
+          <table className="record-table">
             <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th>{confirmed && <><th>Reserviert</th>{hasDeliveries && <th>Geliefert</th>}<th>Offen</th></>}</tr></thead>
             <tbody>{order.positions.map((line) => (
               <tr key={line.id}>
                 <th scope="row">{line.product.name}
                   {confirmed && line.confirmedAllergenInfo && <p className="muted whitespace-normal">{line.confirmedAllergenInfo}</p>}
                 </th>
-                <td>{currency.format(line.unitPriceCents / 100)}
+                <td data-label="Stückpreis">{currency.format(line.unitPriceCents / 100)}
                   {line.priceType === "LOYALTY" && <span className="muted block">10 % Treuerabatt</span>}
-                </td><td>{line.quantity}</td>
-                {confirmed && <><td>{reservations.get(line.id) ?? 0}</td>{hasDeliveries && <td>{line.deliveredQuantity}</td>}<td>{line.quantity - line.deliveredQuantity - (reservations.get(line.id) ?? 0)}</td></>}
+                </td><td data-label="Bestellt">{line.quantity}</td>
+                {confirmed && <><td data-label="Reserviert">{reservations.get(line.id) ?? 0}</td>{hasDeliveries && <td data-label="Geliefert">{line.deliveredQuantity}</td>}<td data-label="Offen">{line.quantity - line.deliveredQuantity - (reservations.get(line.id) ?? 0)}</td></>}
               </tr>
             ))}</tbody>
           </table>

@@ -338,6 +338,21 @@ Am 11.12.2026 geprüft. Die Korrektur betrifft auch die Bestandsanzeige (F-001),
 | Manueller Test · Gastbestellung | Drei Stück zu je 9,90 € wurden vollständig reserviert. Die Zahlungsfrist betrug 48 Stunden. |
 | Manueller Test · Wiederverkäuferbestellung | Der persönliche Einmallink führte zum Checkout mit 22 % Rabatt. Für 50 Stück wurden 7,72 € je Stück, 386,00 € insgesamt und 14 Tage Zahlungsfrist angezeigt. Die Bestellung erschien in der richtigen Kundenhistorie. Frühere Bestellungen blieben unverändert. |
 
+## Abschlussprüfung der Oberfläche · 12.12.2026
+
+Die Änderungen betreffen die Darstellung der bestehenden Abläufe F-001 bis F-014. Farben und Schriften bleiben erhalten. Die manuellen Designprüfungen waren erfolgreich.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Browser und Bildschirmgrößen | Chromium bei 320 × 568, 375 × 812, 390 × 844, 430 × 932, 768 × 1024, 1280 × 800 und 1440 × 900. WebKit bei 375 × 812 und 390 × 844, Firefox bei 1280 × 800. Alle zehn Kombinationen bestanden. Die mobilen Ansichten wurden mit Touch-Eingabe simuliert. |
+| Navigation und Bedienung | Anmeldung, Menü per Tastatur und Touch, Schließen mit Escape und nach Seitenwechsel sowie Abmeldung geprüft. Die Verwaltungsseiten einschließlich Testpostausgang, Kundensuche ohne Treffer und öffentlicher Bestellung wurden aufgerufen. |
+| Darstellung | Vorher- und Nachher-Aufnahmen bei 375 und 1280 Pixeln. In den geprüften Ansichten keine abgeschnittenen Buttons, Tabellenwerte oder Checkboxen und kein seitlicher Seitenüberlauf. Mobile Karten zeigen Werte mit Beschriftungen. In der Kundenauswertung bleibt die Vergleichstabelle separat scrollbar. |
+| Buchungen bei 320 Pixeln | Produkt mit langem Namen und Allergenhinweis angelegt, Charge eingebucht, Kundeneintrag angelegt und gesucht, Instagram- und E-Mail-Anfragen per Link bestätigt, Messeverkauf und Restposten gebucht und Kundenhistorie geöffnet. Keine Nachrichten verschickt. |
+| Bestellung und Abrechnung | Fehlende Allergenbestätigung geprüft, Gastbestellung abgeschlossen, in zwei Schritten geliefert, Rechnung erstellt und Teilzahlung verbucht. Die Liefermenge blieb beim Wechsel zwischen Hoch- und Querformat erhalten. Zeitraum und Sortierung in der Kundenauswertung geprüft. |
+| Technische Prüfung | Alle 62 automatisierten Tests, Codeprüfung, Typprüfung und Produktionsbuild mit Webpack erfolgreich. Nach dem Wechsel auf eine mit macOS 14 kompatible WebKit-Version bestanden beide Mobilgrößen. Eine Meldung zum Next.js-Diagnosezugriff trat bei der Wiederholung nicht mehr auf. |
+| Daten und Abnahme | Browserbuchungen auf separater SQLite-Kopie, automatisierte Tests mit isolierten Testdatenbanken. Die Prüfsumme der ursprünglichen Datenbank blieb gleich. Für die manuelle Abnahme wurde eine frische Kopie ohne die automatischen Testbuchungen verwendet. |
+| Manuelle Designprüfung | Alle manuell geprüften Ansichten bestanden. Die kleinste Smartphone-Breite von 320 Pixeln konnte manuell nicht geprüft werden. Der automatisierte Test in Chromium bei 320 × 568 Pixeln war erfolgreich. |
+
 ## Offene Fragen
 
 | Betrifft | Vor der Umsetzung zu klären |

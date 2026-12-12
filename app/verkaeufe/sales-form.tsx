@@ -125,7 +125,7 @@ export function SalesForm({ customers, products, requestId, emailToken, publicOr
         {fair && <>
           <input type="hidden" name={`offer-${product.id}`} value={product.offer} />
           {product.allergenStatus === "UNREVIEWED" && <p className="muted">Allergenangaben noch ungeprüft.</p>}
-          {product.allergenStatus === "NOTICE" && <label className="flex items-start gap-2">
+          {product.allergenStatus === "NOTICE" && <label className="checkout-checkbox">
             <input type="checkbox" name={allergen} value={product.allergenVersion}
               defaultChecked={value(allergen) === product.allergenVersion} />
             <span>Die Kundin hat diesen Hinweis bestätigt. <span className="block whitespace-pre-wrap">{product.allergenInfo}</span></span>

@@ -46,22 +46,22 @@ export default async function Home() {
           <Link prefetch={false} className="checkout-link" href="/stammkundinnen">Stammkundinnen zuerst informieren</Link>
           {clearance.length === 0 ? <p className="muted">Aktuell gibt es keine Chargen mit Restbestand und weniger als 30 Tagen Restlaufzeit.</p> : (
             <div className="table-scroll">
-              <table>
+              <table className="record-table">
                 <thead><tr><th>Produkt und Charge</th><th>MHD</th><th>Chargenbestand</th><th>Frei für Verkauf</th><th>Rabattvorschlag</th><th>Aktion</th></tr></thead>
                 <tbody>{clearance.map(({ batch, product, available, suggestion }) => <tr key={batch.id}>
                   <th scope="row">{product.name} · #{batch.id}</th>
-                  <td>{date.format(batch.bestBefore)} <span className="muted">· {batch.daysRemaining === 0
+                  <td data-label="MHD">{date.format(batch.bestBefore)} <span className="muted">· {batch.daysRemaining === 0
                     ? "heute"
                     : `${batch.daysRemaining} ${batch.daysRemaining === 1 ? "Tag" : "Tage"}`}</span></td>
-                  <td>{quantity.format(batch.availableQuantity)}</td>
-                  <td>{quantity.format(available)}</td>
-                  <td className="tabular-nums">
+                  <td data-label="Chargenbestand">{quantity.format(batch.availableQuantity)}</td>
+                  <td data-label="Frei für Verkauf">{quantity.format(available)}</td>
+                  <td data-label="Rabattvorschlag" className="tabular-nums">
                     {suggestion ? <><span className="badge">{suggestion.discount} %</span>{" "}
                       {currency.format(suggestion.price / 100)} <span className="muted">/ Stück</span>
                       <span className="block muted">Regulär {currency.format(product.priceCents / 100)}</span></>
                       : <span className="muted">–</span>}
                   </td>
-                  <td>{available > 0
+                  <td data-label="Aktion">{available > 0
                     ? <a className="checkout-link" href={`/verkaeufe?charge=${batch.id}`}>{suggestion ? `Angebot für Charge #${batch.id} vorbereiten` : `Charge #${batch.id} verkaufen`}</a>
                     : <span className="muted">Kein freier Bestand</span>}</td>
                 </tr>)}</tbody>
@@ -106,18 +106,18 @@ export default async function Home() {
               </details>
               {product.batches.length ? (
                 <div className="table-scroll">
-                  <table aria-label={`Chargen für ${product.name}`}>
+                  <table className="record-table" aria-label={`Chargen für ${product.name}`}>
                     <thead><tr><th>Charge</th><th>Hergestellt</th><th>Mindestens haltbar bis</th><th>MHD-Status</th><th>Produziert</th><th>Chargenbestand</th></tr></thead>
                     <tbody>
                       {product.batches.map((batch) => (
                         <tr key={batch.id}>
                           <th scope="row">#{batch.id}</th>
-                          <td>{date.format(batch.manufacturedOn)}</td>
-                          <td>{date.format(batch.bestBefore)}</td>
-                          <td>{batch.expired ? <span className="badge">MHD überschritten</span>
+                          <td data-label="Hergestellt">{date.format(batch.manufacturedOn)}</td>
+                          <td data-label="Mindestens haltbar bis">{date.format(batch.bestBefore)}</td>
+                          <td data-label="MHD-Status">{batch.expired ? <span className="badge">MHD überschritten</span>
                             : !batch.released && batch.publicStartsAt ? <span className="badge">Für alle ab {timestamp.format(batch.publicStartsAt)}</span> : "–"}</td>
-                          <td>{quantity.format(batch.producedQuantity)}</td>
-                          <td>{quantity.format(batch.availableQuantity)}</td>
+                          <td data-label="Produziert">{quantity.format(batch.producedQuantity)}</td>
+                          <td data-label="Chargenbestand">{quantity.format(batch.availableQuantity)}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -37,17 +37,17 @@ export function CheckoutForm({ products, requestId, identified }: { products: Pr
           )}
         </div>
         <div className="table-scroll">
-          <table>
+          <table className="record-table">
             <thead><tr><th>Produkt</th><th>Stückpreis</th><th>Bestellt</th><th>Reserviert</th>{hasDeliveries && <th>Geliefert</th>}<th>Offen</th></tr></thead>
             <tbody>
               {order.positions.map((line, index) => (
                 <tr key={index}>
                   <th scope="row">{line.name}{line.confirmedAllergenInfo && <p className="muted whitespace-normal">{line.confirmedAllergenInfo}</p>}</th>
-                  <td>{currency.format(line.unitPriceCents / 100)}</td>
-                  <td>{line.quantity}</td>
-                  <td>{line.quantity - line.openQuantity - line.deliveredQuantity}</td>
-                  {hasDeliveries && <td>{line.deliveredQuantity}</td>}
-                  <td>{line.openQuantity}</td>
+                  <td data-label="Stückpreis">{currency.format(line.unitPriceCents / 100)}</td>
+                  <td data-label="Bestellt">{line.quantity}</td>
+                  <td data-label="Reserviert">{line.quantity - line.openQuantity - line.deliveredQuantity}</td>
+                  {hasDeliveries && <td data-label="Geliefert">{line.deliveredQuantity}</td>}
+                  <td data-label="Offen">{line.openQuantity}</td>
                 </tr>
               ))}
             </tbody>

@@ -103,7 +103,7 @@ export default async function CustomerBehaviorPage({ searchParams }: {
             </div>
             <section className="panel" aria-labelledby="customer-table">
               <h2 id="customer-table">Käufe je Kunde</h2>
-              <div className="table-scroll">
+              <div className="table-scroll" role="region" aria-labelledby="customer-table" tabIndex={0}>
                 <table className="customer-behavior-table" aria-labelledby="customer-table">
                   <thead>
                     <tr>

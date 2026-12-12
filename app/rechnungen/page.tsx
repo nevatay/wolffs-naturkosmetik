@@ -79,13 +79,13 @@ export default async function InvoicesPage() {
                     <section className="mt-5" aria-labelledby={`payments-${invoice.id}`}>
                       <h3 id={`payments-${invoice.id}`}>Zahlungseingänge</h3>
                       <div className="table-scroll">
-                        <table className="payments">
+                        <table className="payments record-table">
                           <thead><tr><th>Eingangsdatum</th><th>Zahlungsart</th><th>Betrag</th></tr></thead>
                           <tbody>{invoice.payments.map((payment) => (
                             <tr key={payment.id}>
-                              <td>{date.format(payment.receivedOn)}</td>
-                              <td>{paymentMethods[payment.method]}</td>
-                              <td>{formatEuros(payment.amountCents)}</td>
+                              <td data-label="Eingangsdatum">{date.format(payment.receivedOn)}</td>
+                              <td data-label="Zahlungsart">{paymentMethods[payment.method]}</td>
+                              <td data-label="Betrag">{formatEuros(payment.amountCents)}</td>
                             </tr>
                           ))}</tbody>
                         </table>

@@ -113,13 +113,13 @@ export function ClearanceForm({
       <p className="tabular-nums" aria-live="polite">
         Sonderpreis pro Stück {specialPrice === undefined ? "–" : currency.format(specialPrice / 100)}
       </p>
-      <label className="flex items-start gap-2 my-3">
+      <label className="checkout-checkbox my-3">
         <input type="checkbox" name="confirmMhd" value={bestBefore} required />
         <span>Die Kundin kennt das Mindesthaltbarkeitsdatum {formattedDate}.</span>
       </label>
       {error("confirmMhd")}
       {product.allergenStatus === "UNREVIEWED" && <p className="muted">Allergenangaben noch ungeprüft.</p>}
-      {product.allergenStatus === "NOTICE" && <label className="flex items-start gap-2 my-3">
+      {product.allergenStatus === "NOTICE" && <label className="checkout-checkbox my-3">
         <input type="checkbox" name={allergen} value={product.allergenVersion} required
           defaultChecked={state.values?.[allergen] === product.allergenVersion} />
         <span>Die Kundin hat diesen Hinweis bestätigt. <span className="block whitespace-pre-wrap">{product.allergenInfo}</span></span>

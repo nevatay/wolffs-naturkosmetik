@@ -129,7 +129,7 @@ export function InstagramForm({ customer, products, loyalty, publicOrigin, reque
           }
         }}>Link kopieren</button>
         <p className="muted" role="status">{copyStatus}</p>
-        <button type="button" className="ml-2" onClick={() => window.location.reload()}>Weitere Anfrage erfassen</button>
+        <button type="button" className="mt-2 secondary-button" onClick={() => window.location.reload()}>Weitere Anfrage erfassen</button>
         <a className="checkout-link block" href={path} target="_blank" rel="noreferrer">Bestätigungsseite öffnen</a>
       </section>
     );

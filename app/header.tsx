@@ -1,3 +1,4 @@
+import { Navigation } from "./navigation";
 import Link from "next/link";
 import { Boxes, Receipt, Leaf, Store, ShoppingBag, Truck, Users, HeartHandshake, ChartNoAxesColumnIncreasing } from "lucide-react";
 import { logout } from "./anmelden/actions";
@@ -7,7 +8,7 @@ export function Header({ active }: { active?: "inventory" | "instagram" | "deliv
     <header className="topbar">
       <div className="shell topbar-inner">
         <span className="brand"><Leaf size={23} aria-hidden="true" /> Wolff’s Naturkosmetik</span>
-        {active && <nav aria-label="Hauptnavigation">
+        {active && <Navigation>
           <Link prefetch={false} href="/" aria-current={active === "inventory" ? "page" : undefined}>
             <Boxes size={17} aria-hidden="true" /> Produktion &amp; Bestand
           </Link>
@@ -33,7 +34,7 @@ export function Header({ active }: { active?: "inventory" | "instagram" | "deliv
             <ChartNoAxesColumnIncreasing size={17} aria-hidden="true" /> Kundenverhalten
           </Link>
           <form action={logout}><button>Abmelden</button></form>
-        </nav>}
+        </Navigation>}
       </div>
     </header>
   );

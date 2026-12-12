@@ -41,7 +41,7 @@ export function OrderHistory({ customerName, orders }: {
                     </div>
                   </dl>
                 </div>
-                <div className="table-scroll"><table aria-label={`Positionen zu Bestellung #${order.id}`}>
+                <div className="table-scroll"><table className="record-table" aria-label={`Positionen zu Bestellung #${order.id}`}>
                   <thead><tr>
                     <th scope="col">Produkt</th><th scope="col" className="text-right">Bestellt</th>
                     <th scope="col" className="text-right">Stückpreis</th><th scope="col">Preisart</th>
@@ -51,12 +51,12 @@ export function OrderHistory({ customerName, orders }: {
                   <tbody>{order.positions.map((line) => (
                     <tr key={line.id}>
                       <th scope="row">{line.product.name}</th>
-                      <td className="text-right">{line.quantity}</td>
-                      <td className="text-right">{currency.format(line.unitPriceCents / 100)}</td>
-                      <td>{line.priceType === "CLEARANCE" ? "Restposten" : line.priceType === "LOYALTY" ? "Treuerabatt" : line.priceType}</td>
-                      <td className="text-right">{confirmed ? line.deliveredQuantity : "–"}</td>
-                      <td>{confirmed ? line.remaining : "–"}</td>
-                      <td>{line.openDemand ?? "–"}</td>
+                      <td data-label="Bestellt" className="text-right">{line.quantity}</td>
+                      <td data-label="Stückpreis" className="text-right">{currency.format(line.unitPriceCents / 100)}</td>
+                      <td data-label="Preisart">{line.priceType === "CLEARANCE" ? "Restposten" : line.priceType === "LOYALTY" ? "Treuerabatt" : line.priceType}</td>
+                      <td data-label="Geliefert" className="text-right">{confirmed ? line.deliveredQuantity : "–"}</td>
+                      <td data-label="Noch ausstehend">{confirmed ? line.remaining : "–"}</td>
+                      <td data-label="Offener Bedarf">{line.openDemand ?? "–"}</td>
                     </tr>
                   ))}</tbody>
                 </table></div>
