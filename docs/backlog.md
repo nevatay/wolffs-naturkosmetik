@@ -4,6 +4,28 @@ Phase 1 und Phase 2 bilden zusammen Version 1. Phase 3 enthält die späteren Er
 
 Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetzte Geschäftsregel erhält mindestens einen Test. Bei den späteren Erweiterungen nennt die letzte Spalte den Bezug zu bestehenden Geschäftsregeln.
 
+## Stand der lokalen Abnahme am 12.12.2026
+
+Alle 14 Abläufe sind im vereinbarten lokalen Umfang fertig. Die Abnahme der Oberfläche umfasste 62 bestandene automatisierte Tests, Code- und Typprüfung sowie den Produktionsbuild. Die Browserprüfung umfasste zehn Kombinationen aus Browser und Bildschirmgröße. Die manuellen Designprüfungen waren erfolgreich. 320 Pixel Breite wurden ausschließlich automatisiert geprüft.
+
+[Installation und Start](../README.md) · [Testanleitung für F-001 bis F-014](testanleitung.md) · [Entscheidungen](decisions.md)
+
+Die lokale Abnahme umfasst interne Rechnungen, manuell weitergegebene Links und automatisch erstellte Nachrichtenvorschauen im Testpostausgang. Für Gastbestellungen und persönliche Website-Zugänge gelten die späteren Ergänzungen zu F-002. Externer Nachrichtenversand gehört nicht zum lokalen Umfang.
+
+## Neuinstallation und Demoprüfung am 12.12.2026
+
+Die [Demo](testanleitung.md#demorundgang) ist eine Prüfumgebung für die bestehenden 14 Abläufe. Der aktuelle Stand umfasst **63 bestandene automatisierte Tests** einschließlich eines zusätzlichen Tests für den zeitabhängigen Beispieldatensatz.
+
+| Prüfung | Beobachtung |
+|---|---|
+| Reguläre Installation | Separater Klon mit lokal ergänztem Arbeitsstand, Node.js 26.13.1 und npm 11.20.0 auf macOS. Installation, 14 Migrationen, Prisma-Client, Schemaprüfung, Kontoeinrichtung, Anmeldung und beide Betriebsarten des Prüfprozesses erfolgreich. Der Testserver nutzte Port 3198, weil die Original-App Port 3000 belegte. |
+| Demostart | In einem weiteren leeren Projektordner genügten `npm ci` und `npm run demo`. Keine reguläre Datenbank wurde benötigt. Erneute Starts verwendeten getrennte Dateien. Eine explizit gesetzte reguläre Datenbank blieb im Testklon bytegleich. |
+| Chromium | F-001 bis F-014 mit fiktiven Daten geprüft. Der Prüfprozess ergänzte die neue Nachricht nach dem nächsten Minutenlauf. Nachfrist und Verlängerung wurden an einer bezahlten Bestellung kontrolliert. Der Konditionswechsel ließ vereinbarte Stückpreise unverändert. |
+| Weitere Prüfungen | ESLint, TypeScript und Produktionsbuild mit Webpack erfolgreich. SQLite meldete bei der geprüften Demo keine Integritäts- oder Fremdschlüsselfehler. |
+| Abhängigkeiten | npm meldete drei Befunde hoher Schwere zu derselben Abhängigkeitskette über Prisma, @prisma/config und effect. Die Versionen blieben unverändert. Siehe [Entscheidungen](decisions.md). |
+
+## Featureübersicht
+
 | ID | Name und Ablauf | Phase | Status | BR / Entitäten |
 |---|---|---|---|---|
 | F-001 | **Produktion einbuchen und Bestand prüfen.** Nina legt bei Bedarf ein Produkt mit regulärem Verkaufspreis, Allergen-Information und individuellem Mindestbestand an. Sie erfasst produzierte Menge, Herstellungsdatum und Mindesthaltbarkeitsdatum einer Charge und sieht danach den verfügbaren Bestand. | 1 | fertig | BR-02, BR-03 · Produkt, Charge |
@@ -20,6 +42,10 @@ Oberfläche, Datenmodell und Tests gehören zum jeweiligen Ablauf. Jede umgesetz
 | F-012 | **Benachrichtigungsvorschauen für Stammkundinnen prüfen.** Ein lokaler Prozess erstellt automatisch Vorschauen für neue Chargen, Vorabzugang und Restposten. Nina prüft Empfängerin und Nachricht im geschützten Testpostausgang. Produktiver Versand ist eine spätere Erweiterung. | 3 | fertig | Bezug zu BR-03, BR-05 · Kunde, Produkt, Charge |
 | F-013 | **Kundenverhalten auswerten.** Nina wählt Zeitraum und Kundengruppe, prüft Wiederkäufe, meistgekaufte Produkte und Verkaufskanäle und öffnet aus der sortierbaren Kundentabelle die bestehende Bestellhistorie. | 3 | fertig | Bezug zu BR-05 · Kunde, Bestellung, Bestellposition, Produkt, Rechnung, Zahlung |
 | F-014 | **Restpostenrabatt oder individuelle Verkaufsaktion auswählen.** Nina prüft Rabattvorschläge für frei verkäufliche Restposten und wählt bei Bedarf eine Kundin anhand ihrer Kaufhistorie aus. Sie passt den Rabatt an, kopiert ein persönliches Angebot oder bucht den Verkauf über das vorausgefüllte Formular. | 3 | fertig | Bezug zu BR-02, BR-03, BR-05 · Kunde, Bestellung, Bestellposition, Produkt, Charge, Rechnung, Zahlung |
+
+## Entwicklungshistorie und Prüfberichte
+
+Die nachfolgenden Berichte dokumentieren den jeweiligen Stand zum Prüfzeitpunkt. Frühere Testanzahlen, zwischenzeitliche Fehler und spätere Nachprüfungen bleiben zur Nachvollziehbarkeit erhalten. Namen, Nummern, Mengen und Beträge stammen aus damaligen Testdatenbanken. Eine reguläre Neuinstallation beginnt leer. Der optionale Demostart erzeugt einen eigenen Datenbestand. Für einen eigenen Durchlauf gelten die [fiktiven Beispiele der Testanleitung](testanleitung.md).
 
 ## Manuelle Tests für F-001
 
@@ -353,7 +379,28 @@ Die Änderungen betreffen die Darstellung der bestehenden Abläufe F-001 bis F-0
 | Daten und Abnahme | Browserbuchungen auf separater SQLite-Kopie, automatisierte Tests mit isolierten Testdatenbanken. Die Prüfsumme der ursprünglichen Datenbank blieb gleich. Für die manuelle Abnahme wurde eine frische Kopie ohne die automatischen Testbuchungen verwendet. |
 | Manuelle Designprüfung | Alle manuell geprüften Ansichten bestanden. Die kleinste Smartphone-Breite von 320 Pixeln konnte manuell nicht geprüft werden. Der automatisierte Test in Chromium bei 320 × 568 Pixeln war erfolgreich. |
 
-## Offene Fragen
+## Klärungsstand am 12.12.2026
+
+### Für die lokale Version umgesetzt
+
+- **F-002, F-003, F-005** — Gäste und bestehende Kundeneinträge sind getrennt. Persönliche Konditionen auf der Website erfordern den Einmallink. Der Instagram-Kundentyp wird bei der Erfassung festgehalten.
+- **F-003, F-007** — E-Mail und Instagram werden manuell erfasst. Der 24-Stunden-Link macht die Bestellung bei Bestätigung verbindlich. Eine Messeübergabe aktualisiert den Bestand direkt in der laufenden App.
+- **F-001 bis F-003** — Der Prüfstatus unterscheidet ungeprüfte Produkte, geprüfte Produkte ohne relevante Allergene und Produkte mit Hinweis. Ungeprüfte Angaben sperren den verbindlichen Abschluss. Bestätigte Hinweise bleiben gespeichert.
+- **F-001, F-004, F-006, F-009** — Stornierte Restmengen geben Reservierungen frei. Vorhandene Rechnungen, Zahlungen und Lieferungen bleiben erhalten. Zurückgesendete Bestellungen zählen nicht für den Treuestatus.
+
+### Vorläufige fachliche Entscheidungen
+
+- **F-005, F-006** — Ohne anwendbare B2B-Vereinbarung gelten im Website-Ablauf 48 Stunden. Fehlt bei anderen Wiederverkäuferbestellungen eine Frist, wird beim Erstellen der Rechnung ein Datum erfasst. Überfällige Restbeträge bleiben buchbar.
+- **F-008, F-009** — Beim Restpostenverkauf gilt ausschließlich der Sonderpreis. Den Vorabzugang legt Nina je Charge fest. Der persönliche Kontakt zu Stammkundinnen erfolgt manuell.
+- **F-001, F-004** — Neu produzierte Ware kann bei der Lieferung für ältere Fehlmengen genutzt werden. Eine automatische Verteilung auf alle offenen Bedarfe ist fachlich noch nicht festgelegt.
+
+### Weiterhin offen
+
+Offen bleiben insbesondere Erstattungen und Rückbuchungen, automatische Folgen eines Zahlungsverzugs, externe Schnittstellen und Versand, Offlinebetrieb auf Messen, getrennte Bestätigung mehrerer Allergene, Nachproduktionstermine und Vertragskündigungsfristen. Die [Entscheidungshistorie](decisions.md) erläutert die jeweiligen Grenzen.
+
+### Ursprünglicher Fragenkatalog
+
+Die folgende Tabelle bewahrt den damaligen Wortlaut. Welche Fragen inzwischen beantwortet sind, steht im Klärungsstand darüber.
 
 | Betrifft | Vor der Umsetzung zu klären |
 |---|---|

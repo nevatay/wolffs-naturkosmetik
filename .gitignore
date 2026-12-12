@@ -43,3 +43,6 @@ next-env.d.ts
 # Local Prisma files
 /prisma/dev.db*
 /generated/prisma/
+
+# Separate, locally generated demo databases
+/prisma/demo-*/
